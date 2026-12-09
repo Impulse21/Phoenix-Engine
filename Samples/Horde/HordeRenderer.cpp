@@ -190,6 +190,12 @@ bool horde::HordeRenderer::Initialize() noexcept
                 { .stage = rhi::ShaderStage::FS, .module_handle = forward_pass_module, .entry_point = "FS_Main" }
         });
 
+        m_pso[Pso::FXAAPass] = 
+            CreatePso({
+                { .stage = rhi::ShaderStage::VS, .module_handle = primitive_shader_module, .entry_point = "VS_FXAA" }, // Full screen triangle
+                { .stage = rhi::ShaderStage::FS, .module_handle = forward_pass_module, .entry_point = "FS_FXAA" }
+        });
+
         rhi::DestroyShaderModule(primitive_shader_module);
         rhi::DestroyShaderModule(forward_pass_module);
     }

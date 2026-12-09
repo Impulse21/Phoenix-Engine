@@ -31,7 +31,7 @@ namespace phx::renderer
 
 #else
 
-    enum StandardSampler : uint
+    PHX_PUBLIC enum StandardSampler : uint
     {
             LinearClamp,
             LinearWrap,

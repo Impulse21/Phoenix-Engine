@@ -88,6 +88,8 @@ target_sources(PhxEngine PRIVATE
     "PhxEngine/Renderer/ToneMapBlit.cpp"
     "PhxEngine/Renderer/StandardSamplers.cpp"
     "PhxEngine/Renderer/Renderer.cpp"
+    "PhxEngine/Renderer/Passes/FxaaPass.cpp"
+    "PhxEngine/Renderer/Passes/ToneMapBiltPass.cpp"
 
     "PhxEngine/ECS/World.cpp"
 
