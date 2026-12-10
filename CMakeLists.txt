@@ -85,11 +85,10 @@ target_sources(PhxEngine PRIVATE
     "PhxEngine/Renderer/RenderGraph.cpp"
     "PhxEngine/Renderer/RenderGraphRegistry.cpp"
     "PhxEngine/Renderer/ShaderCompiler.cpp"
-    "PhxEngine/Renderer/ToneMapBlit.cpp"
     "PhxEngine/Renderer/StandardSamplers.cpp"
     "PhxEngine/Renderer/Renderer.cpp"
     "PhxEngine/Renderer/Passes/FxaaPass.cpp"
-    "PhxEngine/Renderer/Passes/ToneMapBiltPass.cpp"
+    "PhxEngine/Renderer/Passes/ToneMapBlitPass.cpp"
 
     "PhxEngine/ECS/World.cpp"
 

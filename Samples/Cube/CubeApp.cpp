@@ -7,7 +7,6 @@
 
 #include <PhxEngine/Renderer/StandardSamplers.h>
 
-#include <PhxEngine/Renderer/ToneMapBlit.h>
 
 #include <PhxEngine/RHI/RHI.h>
 #include <PhxEngine/VFS/VFS.h>

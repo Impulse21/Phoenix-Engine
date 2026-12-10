@@ -1,4 +1,4 @@
-#include "ToneMapBlit.h"
+#include "ToneMapBlitPass.h"
 
 #include <PhxEngine/Core/Log.h>
 #include <PhxEngine/Core/Span.h>
@@ -6,15 +6,16 @@
 #include <PhxEngine/RHI/RHI.h>
 
 using namespace phx;
+using namespace phx::renderer;
 
 namespace
 {
-    constexpr Log::Channel k_log = { "ToneMapBlit" };
+    constexpr Log::Channel k_log = { "ToneMap Pass" };
 
     rhi::ShaderModuleHandle   s_vertex_shader;
     rhi::ShaderModuleHandle   s_fragment_shader;
     rhi::PipelineStateHandle  s_pipeline;
-    
+
     // Mirrors ToneMapBlit.slang's PushConstants — keep these in sync.
     struct PushConstants
     {
@@ -32,7 +33,7 @@ namespace
     }
 }
 
-bool phx::ToneMapBlit::Initialize()
+bool ToneMapBlitPass::Initialize()
 {
     rhi::ViewportDesc present_desc;
     if (!rhi::GetViewportDesc(present_desc))
@@ -78,7 +79,7 @@ bool phx::ToneMapBlit::Initialize()
     return true;
 }
 
-void phx::ToneMapBlit::Shutdown()
+void ToneMapBlitPass::Shutdown()
 {
     if (s_pipeline.IsValid())
         rhi::DestroyPipelineState(s_pipeline);
@@ -92,45 +93,42 @@ void phx::ToneMapBlit::Shutdown()
     PHX_LOG_INFO(k_log, "Shutdown complete");
 }
 
-namespace
+void phx::renderer::ToneMapBlitPass::AddPass(
+    RenderGraphBuilder& rg_builder,
+    rhi::GpuBumpAllocator& frame_gpu_allocator,
+    GraphResource input,
+    GraphResource output,
+    float exposure)
 {
-    void DrawBlit(rhi::DescriptorIndex source, const ToneMapBlit::RecordContext& ctx, float exposure)
-    {
-        PHX_ASSERT(source != rhi::kInvalidDescriptorIndex);
+    rg_builder.BeginPass("tonemap_pass")
+        .Trivial()
+        .Read ({
+            .ref = input, .usage = renderer::usage::FragmentRead
+        })
+        .Write({
+            .ref = output, .usage = renderer::usage::ColorTarget
+        })
+        .EndPass([input, output, frame_allocator = &frame_gpu_allocator, exposure](rhi::CommandBuffer cmd, const PassContext& pass_context) {
 
-        rhi::CmdBindPipelineState(ctx.cmd_buffer, s_pipeline);
+            const rhi::DescriptorIndex input_tex_index = pass_context.ResolveTextureDescriptor(input);
 
-        rhi::GpuCpuRange<PushConstants> push_constant = ctx.gpu_frame_allocator->Alloc<PushConstants>();
-        push_constant->scene_colour_index = source;
-        push_constant->exposure = exposure;
+            PHX_ASSERT(input_tex_index != rhi::kInvalidDescriptorIndex);
 
-        const rhi::GpuRange root = push_constant.ToGpuRange();
-        rhi::CmdDraw(ctx.cmd_buffer, root.gpu, 3);
-    }
-}
+            // The back buffer has no TextureHandle: use the viewport overload.
+            if (pass_context.IsBackBuffer(output))
+                rhi::CmdBeginRenderPass(cmd, {});
+            else
+                rhi::CmdBeginRenderPass(cmd, pass_context.ResolveTexture(output), {}, {}, {});
 
-void phx::ToneMapBlit::Blit(rhi::DescriptorIndex source, rhi::TextureHandle destination, const RecordContext& ctx, float exposure)
-{
-    if (!s_pipeline.IsValid())
-    {
-        PHX_LOG_ERROR(k_log, "Blit called before a successful Initialize()");
-        return;
-    }
+            rhi::CmdBindPipelineState(cmd, s_pipeline);
 
-    rhi::CmdBeginRenderPass(ctx.cmd_buffer, destination, {}, {}, {});
-    DrawBlit(source, ctx, exposure);
-    rhi::CmdEndRenderPass(ctx.cmd_buffer);
-}
+            rhi::GpuCpuRange<PushConstants> push_constant = frame_allocator->Alloc<PushConstants>();
+            push_constant->scene_colour_index = input_tex_index;
+            push_constant->exposure = exposure;
 
-void phx::ToneMapBlit::Blit(rhi::DescriptorIndex source, const RecordContext& ctx, float exposure)
-{
-    if (!s_pipeline.IsValid())
-    {
-        PHX_LOG_ERROR(k_log, "Blit called before a successful Initialize()");
-        return;
-    }
-    
-    rhi::CmdBeginRenderPass(ctx.cmd_buffer, {});
-    DrawBlit(source, ctx, exposure);
-    rhi::CmdEndRenderPass(ctx.cmd_buffer);
+            const rhi::GpuRange root = push_constant.ToGpuRange();
+            rhi::CmdDraw(cmd, root.gpu, 3);
+
+            rhi::CmdEndRenderPass(cmd);
+        });
 }

@@ -15,9 +15,8 @@
 #include <PhxEngine/Renderer/ShaderCompiler.h>
 #include <PhxEngine/Renderer/StandardSamplers.h>
 
-// TODO Migrate to pass version
-#include <PhxEngine/Renderer/ToneMapBlit.h>
 #include <PhxEngine/Renderer/Passes/FxaaPass.h>
+#include <PhxEngine/Renderer/Passes/ToneMapBlitPass.h>
 
 #include "Shaders/primitives_interop.h"
 
@@ -136,7 +135,7 @@ bool horde::HordeRenderer::Initialize() noexcept
     PHX_ASSERT(EnumHasAnyFlags(cap.features, rhi::DeviceFeatures::MeshShaders));
 
     // -- Initialize passes ---
-    if (!ToneMapBlit::Initialize())
+    if (!phx::renderer::ToneMapBlitPass::Initialize())
         return false;
 
     if (!phx::renderer::FxaaPass::Initialize())
@@ -210,7 +209,7 @@ bool horde::HordeRenderer::Initialize() noexcept
 
 void horde::HordeRenderer::Shutdown()
 {
-    ToneMapBlit::Shutdown();
+    phx::renderer::ToneMapBlitPass::Shutdown();
     phx::renderer::FxaaPass::Shutdown();
 
     // Outside the deferred block on purpose: the registry's texture destroys
@@ -444,38 +443,12 @@ void horde::HordeRenderer::Render(const FrameData& frame_data)
     const bool fxaa_enabled = CVar_renderer_fxaa.Get();
     const GraphResource tonemap_dst = fxaa_enabled ? scene_colour_ldr : swapchain;
 
-    rg_builder.BeginPass("tonemap_pass")
-        .Trivial()
-        .Read({
-            .ref = scene_colour_hdr,
-            .usage = usage::FragmentRead
-        })
-        .Write({
-            .ref = tonemap_dst,
-            .usage = usage::ColorTarget
-        })
-        .EndPass([scene_colour_hdr, tonemap_dst, this](rhi::CommandBuffer cmd, PassContext& pass_context)
-        { 
-            const rhi::DescriptorIndex scene_colour_index = pass_context.ResolveTextureDescriptor(scene_colour_hdr);
-
-            rhi::GpuBumpAllocator& gpu_frame_allocator = GetFrameGpuAllocaor();
-            const ToneMapBlit::RecordContext record_context      = {
-                .cmd_buffer          = cmd,
-                .gpu_frame_allocator = &gpu_frame_allocator,
-            };
-
-            if (pass_context.IsBackBuffer(tonemap_dst))
-            {
-                ToneMapBlit::Blit(scene_colour_index, record_context, CVar_renderer_exposure.Get());
-            }
-            else
-            {
-                ToneMapBlit::Blit(scene_colour_index,
-                    pass_context.ResolveTexture(tonemap_dst),
-                    record_context,
-                    CVar_renderer_exposure.Get());
-            }
-        });
+    ToneMapBlitPass::AddPass(
+        rg_builder,
+        GetFrameGpuAllocaor(),
+        scene_colour_hdr,
+        tonemap_dst,
+        CVar_renderer_exposure.Get());
 
     if (fxaa_enabled)
     {
