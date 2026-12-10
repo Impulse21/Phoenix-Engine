@@ -1,10 +1,10 @@
-#include <StandardSmaplerInterop.h>
+#include <StandardSamplerInterop.h>
 
-import fxaa;
-import standard_samplers;
+import Fxaa;
 struct PushConstants
 {
     uint   scene_colour_index;  // caller-resolved bindless SRV index of the blit source
+    uint   _pad;                // keeps rcp_frame at offset 8; mirrors FxaaPass.cpp
     float2 rcp_frame;            // (1/width, 1/height)
 };
 
@@ -36,7 +36,7 @@ float4 FS_Main(VertexOutput input) : SV_Target
     Texture2D scene_colour = ResourceDescriptorHeap[g_push_constants->scene_colour_index];
     SamplerState linear_clamp = SamplerDescriptorHeap[StandardSampler.LinearClamp];
 
-    float4 c = fxaaPixelShader<12, false, false>(
+    float4 c = fxaaPixelShader<12, true, false>(  // GreenAsLuma: tonemap output is sRGB-encoded, alpha is unused
         scene_colour,
         linear_clamp,
         input.uv,

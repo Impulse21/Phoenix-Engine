@@ -35,7 +35,6 @@ namespace horde
         Capsule,
         Plane,
         Box,
-        FXAAPass,
         Count,
     };
 

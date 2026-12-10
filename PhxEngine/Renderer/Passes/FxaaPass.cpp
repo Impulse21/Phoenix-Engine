@@ -7,6 +7,8 @@
 
 #include <hlsl++.h>
 
+#include <cstddef>
+
 using namespace phx;
 using namespace phx::renderer;
 
@@ -20,9 +22,11 @@ namespace
 
     struct PushConstants
     {
-        u32   scene_colour_index;
-        hlslpp::float2 rcp_frame;
+        u32                     scene_colour_index;
+        u32                     _pad;
+        hlslpp::interop::float2 rcp_frame;
     };
+    static_assert(offsetof(PushConstants, rcp_frame) == 8);
 
     rhi::ShaderModuleHandle CreateShaderModuleFromSpirv(const MemoryBuffer& spirv)
     {
@@ -94,36 +98,23 @@ void FxaaPass::Shutdown()
     PHX_LOG_INFO(k_log, "Shutdown complete");
 }
 
-GraphResource phx::renderer::FxaaPass::AddPass(
+void phx::renderer::FxaaPass::AddPass(
     RenderGraphBuilder& rg_builder,
     rhi::GpuBumpAllocator& frame_gpu_allocator,
     GraphResource input,
+    GraphResource output,
     u32 width,
     u32 height)
 {
-
-    rhi::ViewportDesc present_desc;
-    if (!rhi::GetViewportDesc(present_desc))
-    {
-        PHX_LOG_ERROR(k_log, "Initialize failed — RHI has no viewport yet");
-        return GraphResource();
-    }
-
-    GraphResource out_resource = rg_builder.DeclareResource(
-        ResourceDesc::Texture({ 
-            .format = present_desc.format, 
-            .width = width, 
-            .height = height }));
-
     rg_builder.BeginPass("fxaa_pass")
         .Trivial()
-        .Read ({ 
-            .ref = input, .usage = renderer::usage::FragmentRead 
+        .Read ({
+            .ref = input, .usage = renderer::usage::FragmentRead
         })
-        .Write({ 
-            .ref = out_resource,   .usage = renderer::usage::ColorTarget 
+        .Write({
+            .ref = output, .usage = renderer::usage::ColorTarget
         })
-        .EndPass([input, out_resource, frame_allocator = &frame_gpu_allocator, width, height](rhi::CommandBuffer cmd, const PassContext& pass_context) {
+        .EndPass([input, output, frame_allocator = &frame_gpu_allocator, width, height](rhi::CommandBuffer cmd, const PassContext& pass_context) {
 
             // TODO: There has to be a cleaner way to handle the frame GPU Allocator as with my syste
             // every pass is going to require it to save out the push constants to the GPU. Maybe a global allocator for the frame?
@@ -132,15 +123,21 @@ GraphResource phx::renderer::FxaaPass::AddPass(
             
             PHX_ASSERT(input_tex_index != rhi::kInvalidDescriptorIndex);
 
+            // The back buffer has no TextureHandle: use the viewport overload.
+            if (pass_context.IsBackBuffer(output))
+                rhi::CmdBeginRenderPass(cmd, {});
+            else
+                rhi::CmdBeginRenderPass(cmd, pass_context.ResolveTexture(output), {}, {}, {});
+
             rhi::CmdBindPipelineState(cmd, s_pipeline);
-            
+
             rhi::GpuCpuRange<PushConstants> push_constant = frame_allocator->Alloc<PushConstants>();
             push_constant->scene_colour_index = input_tex_index;
             push_constant->rcp_frame = hlslpp::float2(1.0f / float(width), 1.0f / float(height));
 
             const rhi::GpuRange root = push_constant.ToGpuRange();
             rhi::CmdDraw(cmd, root.gpu, 3);
-        });
 
-    return out_resource;
+            rhi::CmdEndRenderPass(cmd);
+        });
 }

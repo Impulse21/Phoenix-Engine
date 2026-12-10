@@ -41,7 +41,7 @@
 //    if your target needs alpha = 1.
 // ----------------------------------------------------------------------------
 
-module fxaa;
+module Fxaa;
 
 // ----------------------------------------------------------------------------
 // Tuning inputs (these were function arguments in the original)

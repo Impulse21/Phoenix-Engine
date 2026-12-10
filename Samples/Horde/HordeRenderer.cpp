@@ -32,6 +32,7 @@ using namespace phx::rhi;
 
 
 PHX_CVAR_FLOAT(renderer_exposure, -1.0f, "Exposure for tone mapping");
+PHX_CVAR_BOOL(renderer_fxaa, true, "Enable FXAA after tone mapping");
 
 // 1080p needs ~24 MB (RGBA16F colour + D32 depth); 1440p ~44 MB. Read once at startup.
 PHX_CVAR_INT(renderer_transient_heap_mb, 64, "Size in MB of the render graph's transient texture heap");
@@ -195,12 +196,6 @@ bool horde::HordeRenderer::Initialize() noexcept
             CreatePso({
                 { .stage = rhi::ShaderStage::MS, .module_handle = primitive_shader_module, .entry_point = "MS_Plane" },
                 { .stage = rhi::ShaderStage::FS, .module_handle = forward_pass_module, .entry_point = "FS_Main" }
-        });
-
-        m_pso[Pso::FXAAPass] = 
-            CreatePso({
-                { .stage = rhi::ShaderStage::VS, .module_handle = primitive_shader_module, .entry_point = "FS_Main" }, // Full screen triangle
-                { .stage = rhi::ShaderStage::FS, .module_handle = forward_pass_module, .entry_point = "FS_FXAA" }
         });
 
         rhi::DestroyShaderModule(primitive_shader_module);
@@ -443,7 +438,11 @@ void horde::HordeRenderer::Render(const FrameData& frame_data)
             rhi::CmdEndRenderPass(cmd);
         });
         
-    // TODO: Add FXAA pass here.
+    // Tonemap writes the swapchain directly unless FXAA follows it, in which
+    // case it writes the LDR intermediate and FXAA is the final pass.
+    // With FXAA off, scene_colour_ldr has no live users and is never allocated.
+    const bool fxaa_enabled = CVar_renderer_fxaa.Get();
+    const GraphResource tonemap_dst = fxaa_enabled ? scene_colour_ldr : swapchain;
 
     rg_builder.BeginPass("tonemap_pass")
         .Trivial()
@@ -452,10 +451,10 @@ void horde::HordeRenderer::Render(const FrameData& frame_data)
             .usage = usage::FragmentRead
         })
         .Write({
-            .ref = scene_colour_ldr,
+            .ref = tonemap_dst,
             .usage = usage::ColorTarget
         })
-        .EndPass([scene_colour_hdr, scene_colour_ldr, this](rhi::CommandBuffer cmd, PassContext& pass_context)
+        .EndPass([scene_colour_hdr, tonemap_dst, this](rhi::CommandBuffer cmd, PassContext& pass_context)
         { 
             const rhi::DescriptorIndex scene_colour_index = pass_context.ResolveTextureDescriptor(scene_colour_hdr);
 
@@ -465,15 +464,30 @@ void horde::HordeRenderer::Render(const FrameData& frame_data)
                 .gpu_frame_allocator = &gpu_frame_allocator,
             };
 
-            ToneMapBlit::Blit(scene_colour_index,
-                pass_context.ResolveTexture(scene_colour_ldr),
-                record_context,
-                CVar_renderer_exposure.Get());
+            if (pass_context.IsBackBuffer(tonemap_dst))
+            {
+                ToneMapBlit::Blit(scene_colour_index, record_context, CVar_renderer_exposure.Get());
+            }
+            else
+            {
+                ToneMapBlit::Blit(scene_colour_index,
+                    pass_context.ResolveTexture(tonemap_dst),
+                    record_context,
+                    CVar_renderer_exposure.Get());
+            }
         });
 
-    GraphResource fxaa_output = FxaaPass::AddPass(rg_builder, GetFrameGpuAllocaor(), scene_colour_ldr, viewport_desc.width, viewport_desc.height);
+    if (fxaa_enabled)
+    {
+        FxaaPass::AddPass(
+            rg_builder,
+            GetFrameGpuAllocaor(),
+            scene_colour_ldr,
+            swapchain,
+            viewport_desc.width,
+            viewport_desc.height);
+    }
 
-    // TODO: Blit this to the swapchain without tone mapping - how to best do this.
     rhi::CommandBuffer cmd = rg_builder.Execute(m_texture_descriptor_heap, m_sampler_descriptor_heap);
     rhi::SubmitAndPresent(Span<rhi::CommandBuffer>(&cmd, 1));
 
