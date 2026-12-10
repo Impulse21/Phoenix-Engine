@@ -13,8 +13,11 @@
 #include <PhxEngine/Renderer/RenderGraph.h>
 
 #include <PhxEngine/Renderer/ShaderCompiler.h>
-#include <PhxEngine/Renderer/ToneMapBlit.h>
 #include <PhxEngine/Renderer/StandardSamplers.h>
+
+// TODO Migrate to pass version
+#include <PhxEngine/Renderer/ToneMapBlit.h>
+#include <PhxEngine/Renderer/Passes/FxaaPass.h>
 
 #include "Shaders/primitives_interop.h"
 
@@ -131,7 +134,11 @@ bool horde::HordeRenderer::Initialize() noexcept
     // -- Create PSOs ---
     PHX_ASSERT(EnumHasAnyFlags(cap.features, rhi::DeviceFeatures::MeshShaders));
 
+    // -- Initialize passes ---
     if (!ToneMapBlit::Initialize())
+        return false;
+
+    if (!phx::renderer::FxaaPass::Initialize())
         return false;
 
     {
@@ -192,7 +199,7 @@ bool horde::HordeRenderer::Initialize() noexcept
 
         m_pso[Pso::FXAAPass] = 
             CreatePso({
-                { .stage = rhi::ShaderStage::VS, .module_handle = primitive_shader_module, .entry_point = "VS_FXAA" }, // Full screen triangle
+                { .stage = rhi::ShaderStage::VS, .module_handle = primitive_shader_module, .entry_point = "FS_Main" }, // Full screen triangle
                 { .stage = rhi::ShaderStage::FS, .module_handle = forward_pass_module, .entry_point = "FS_FXAA" }
         });
 
@@ -209,6 +216,7 @@ bool horde::HordeRenderer::Initialize() noexcept
 void horde::HordeRenderer::Shutdown()
 {
     ToneMapBlit::Shutdown();
+    phx::renderer::FxaaPass::Shutdown();
 
     // Outside the deferred block on purpose: the registry's texture destroys
     // are deferred themselves, so queueing them first guarantees they run
@@ -372,12 +380,21 @@ void horde::HordeRenderer::Render(const FrameData& frame_data)
     rhi::ViewportDesc viewport_desc;
     rhi::GetViewportDesc(viewport_desc);    
 
-    GraphResource scene_colour = rg_builder.DeclareResource(
+    GraphResource scene_colour_hdr = rg_builder.DeclareResource(
         ResourceDesc::Texture({
-            .debug_name = "scene_colour",
+            .debug_name = "scene_colour_hd",
             .width = viewport_desc.width,
             .height = viewport_desc.height,
             .format = rhi::Format::RGBA16_FLOAT
+        })
+    );  
+
+    GraphResource scene_colour_ldr = rg_builder.DeclareResource(
+        ResourceDesc::Texture({
+            .debug_name = "scene_colour_ldr",
+            .width = viewport_desc.width,
+            .height = viewport_desc.height,
+            .format = viewport_desc.format
         })
     );  
 
@@ -394,21 +411,25 @@ void horde::HordeRenderer::Render(const FrameData& frame_data)
 
     rg_builder.BeginPass("geometry_pass")
         .Write({
-            .ref = scene_colour,
+            .ref = scene_colour_hdr,
             .usage = usage::ColorTarget,
         })
         .Write({
             .ref = scene_depth,
             .usage = usage::DepthTarget
         })
-        .EndPass([main_view, scene_colour, scene_depth] (rhi::CommandBuffer cmd, PassContext& pass_context)
+        .EndPass([main_view, scene_colour_hdr, scene_depth] (rhi::CommandBuffer cmd, PassContext& pass_context)
         {
             rhi::CmdBeginRenderPass(
                 cmd,
-                pass_context.ResolveTexture(scene_colour),
-                { .colour = { 0.0f, 0.0f, 0.0f, 1.0f } },
+                pass_context.ResolveTexture(scene_colour_hdr),
+                { 
+                    .colour = { 0.0f, 0.0f, 0.0f, 1.0f } 
+                },
                 pass_context.ResolveTexture(scene_depth),
-                { .depth_stencil = { .depth = 1.0f } });
+                { 
+                    .depth_stencil = { .depth = 1.0f } 
+                });
 
             if (main_view)
             {
@@ -427,38 +448,32 @@ void horde::HordeRenderer::Render(const FrameData& frame_data)
     rg_builder.BeginPass("tonemap_pass")
         .Trivial()
         .Read({
-            .ref = scene_colour,
+            .ref = scene_colour_hdr,
             .usage = usage::FragmentRead
         })
         .Write({
-            .ref = swapchain,
+            .ref = scene_colour_ldr,
             .usage = usage::ColorTarget
         })
-        .EndPass([scene_colour, swapchain, this](rhi::CommandBuffer cmd, PassContext& pass_context)
+        .EndPass([scene_colour_hdr, scene_colour_ldr, this](rhi::CommandBuffer cmd, PassContext& pass_context)
         { 
-            const rhi::DescriptorIndex scene_colour_index = pass_context.ResolveTextureDescriptor(scene_colour);
+            const rhi::DescriptorIndex scene_colour_index = pass_context.ResolveTextureDescriptor(scene_colour_hdr);
 
             rhi::GpuBumpAllocator& gpu_frame_allocator = GetFrameGpuAllocaor();
-            const ToneMapBlit::RecordContext record_context = {
-                .cmd_buffer = cmd,
+            const ToneMapBlit::RecordContext record_context      = {
+                .cmd_buffer          = cmd,
                 .gpu_frame_allocator = &gpu_frame_allocator,
             };
 
-            // The back buffer has no TextureHandle; use the viewport overload.
-            if (pass_context.IsBackBuffer(swapchain))
-            {
-                ToneMapBlit::Blit(scene_colour_index, record_context, CVar_renderer_exposure.Get());
-            }
-            else
-            {
-                ToneMapBlit::Blit(
-                    scene_colour_index,
-                    pass_context.ResolveTexture(swapchain),
-                    record_context,
-                    CVar_renderer_exposure.Get());
-            }
+            ToneMapBlit::Blit(scene_colour_index,
+                pass_context.ResolveTexture(scene_colour_ldr),
+                record_context,
+                CVar_renderer_exposure.Get());
         });
 
+    GraphResource fxaa_output = FxaaPass::AddPass(rg_builder, GetFrameGpuAllocaor(), scene_colour_ldr, viewport_desc.width, viewport_desc.height);
+
+    // TODO: Blit this to the swapchain without tone mapping - how to best do this.
     rhi::CommandBuffer cmd = rg_builder.Execute(m_texture_descriptor_heap, m_sampler_descriptor_heap);
     rhi::SubmitAndPresent(Span<rhi::CommandBuffer>(&cmd, 1));
 
