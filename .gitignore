@@ -1,5 +1,6 @@
 PhxEngine.log
 
+# CMake
 CMakeCache.txt
 CMakeFiles
 CMakeScripts
@@ -10,6 +11,18 @@ install_manifest.txt
 compile_commands.json
 CTestTestfile.cmake
 
+# PHX pipeline
+**/pipeline.local.toml
+**/Cooked/
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# Purchased packs, if you keep them inside the repo (Fab licence)
+**/Content/source/
+
+# misc
 .build
 /.vs
 /PhxEngine/.vs/PhxEngine/v17/.suo

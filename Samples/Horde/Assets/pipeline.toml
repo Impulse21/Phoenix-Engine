@@ -1,0 +1,12 @@
+[tools]
+cook = "../../build/Tools/PhxCook/Release/PhxCook.exe"
+
+[kit.dungeon_arch]
+blend = "${packs}/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"
+
+[kit.dungeon_props]
+blend = "${packs}/Fantastic_Dungeon_Pack_Props_BLEND.blend"
+
+[level.dungeon_hall]
+blend = "Content/levels/dungeon_hall.blend"
+kits  = ["dungeon_arch", "dungeon_props"]

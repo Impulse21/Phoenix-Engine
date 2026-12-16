@@ -1,0 +1,380 @@
+# PHX Asset Pipeline: Kits, Levels and Components
+
+Dec 9, 2026 · @Chris
+
+## Goals and decisions
+
+The pipeline turns Blender work into files the engine loads without knowing Blender exists: cooked kit assets, a level file, and a little unique geometry. This is a proposal. Items marked OPEN are yours to decide.
+
+**Decisions carried over from earlier design chats**
+
+- A kit (a purchased pack) is exported from Blender once as glTF, then cooked into one engine asset per piece.
+- A level is exported as a placement file: which piece, where, which way. Pieces are referenced by name and never copied into the level.
+- Python orchestrates the build. A C++ cook executable that shares engine headers writes the final binary formats.
+- glTF is an interchange format only. The engine never loads glTF at runtime.
+- Source files stay in Blender space (Z up, 1 unit = 1 m). The cook converts axes once, in one place.
+
+**Goals**
+
+- Repeated pieces stay instances: one mesh, one BLAS, many transforms.
+- Gameplay markup (spawns, lights, grass regions, window openings, roof) travels in the level file as named entities with typed components.
+- A bad export fails at export or cook time with the object name in the message, not at runtime.
+- Re-cooking is incremental: unchanged inputs are skipped.
+
+**Non-goals for now**
+
+- Skinned meshes and animation. Characters will need their own path.
+- Texture authoring or re-compression beyond what the cook already does for kit materials.
+- Streaming or multi-chunk levels. One level file loads whole.
+
+## Pipeline overview
+
+*Diagram: Kits and levels take the same two steps before the engine loads them (pipeline · 2 source types, 3 steps, 1 build script)*
+
+Every kit and every level goes export, cook, load. A level resolves its piece names through the cooked kit tables, so kits cook first. The Python build script drives each step and skips whatever has not changed.
+
+## Blender conventions the exporter relies on
+
+The exporter reads only what the scripts and artists put in the file: object names, a few custom properties and the collection an object lives in. Everything else is ignored.
+
+- **Units and axes:** 1 unit = 1 m, Z up, ground top at z = 0. The level is centred on the origin.
+- **Collections:** `Level` (placed pieces and unique geometry), `Lights`, `Gameplay` (markers), `Roof` (shadow-only mesh) and `Preview` (cameras, preview sun and world; never exported).
+- **Piece identity:** every placed kit piece carries a custom property `phx_piece` holding the pack's object name, for example `MOD_Floor_01_O_straight_med`. Object names such as `Floor_014` are for humans only. The level scripts set this property when they place a piece.
+- **Instancing:** copies of one piece share one mesh datablock. A piece with its own unique mesh is treated as unique geometry and goes into the level glTF.
+- **Transforms:** kit pieces use position and rotation only. Negative or non-uniform scale on a piece is an error, because it flips winding and breaks BLAS builds.
+- **Markers:** empties and flat meshes with all ray visibilities off. They never appear in a render and never become geometry.
+
+**Names and properties that become entities**
+
+| Name or property | Object type | Becomes |
+| --- | --- | --- |
+| `phx_piece` | mesh instance | Placement of a kit piece (StaticMesh) |
+| `PlayerSpawn` | empty | SpawnPoint, group `player` |
+| `ZombieSpawn_NN` | empty | SpawnPoint, group `zombie`; local +Y faces the hall centre |
+| `LootPoint_NN` | empty | SpawnPoint, group `loot` |
+| `Light_NN` | point light | PointLight, plus `contributes_gi` and `flicker` |
+| `GrassRegion_NN` | flat mesh | GrassRegion polygon, plus `density` |
+| `GodRay_NN` | empty | GodRayWindow, plus `width` and `height` |
+| `SkyOpening_NN` | empty | SkyOpening, plus `size_x` and `size_y` |
+| `Roof_Shadow` | mesh | Shadow-only geometry in the level glTF |
+| `Component.field` custom property | any object | Adds that component to the entity (see Components) |
+
+The `phx_marker` property (for example `GrassRegion`, `GodRayWindow`) overrides the name prefix when both are present, so artists can rename a marker without changing what it is.
+
+## Kit export
+
+Each purchased pack is exported once with the exporter's kit mode, giving one glTF and one manifest. Run it again only when the pack changes. On the dungeon props pack it took about 5 seconds headless and produced 338 pieces in a 58 MB `.glb`.
+
+```
+blender -b Fantastic_Dungeon_Pack_Props_BLEND.blend --python phx_export_level.py -- --mode kit --name dungeon_props --out export
+```
+
+- **One node per piece**, named exactly as the pack names its object. That name is the piece's permanent ID and what `phx_piece` and the level file refer to.
+- **Mesh data is piece-local.** The node transform is the pack's showcase layout and the cook ignores it. Pivots stay as the pack authored them (floor tile corner, wall end, prop base centre).
+- **Collision meshes are left out** (`UCX_*`, `*_Collision`, and the pack's Unity and Unreal collections).
+- **Materials export by name.** The cook deduplicates them across pieces and across kits.
+
+The manifest is what the cook and the level validator read. A piece entry looks like this:
+
+```json
+{ "piece": "MOD_Wall_01_E_straight_large",
+  "bbox_min": [0.0, -0.5, 0.0], "bbox_max": [4.0, 0.0, 5.7],
+  "tris": 12, "materials": ["M_ENV_MOD_Wall"] }
+```
+
+**What the cook makes from a kit**
+
+- One mesh asset per piece with a BLAS-ready vertex and index layout.
+- One material asset per distinct material, referenced by index from each piece.
+- A kit table mapping piece name to asset ID. Levels resolve names through this table at load.
+
+**Licence note.** Pack source files, exported glTF and thumbnails belong in `.gitignore`. Cooked output is derived from licensed content, so keep it out of public repositories too.
+
+OPEN: multi-part props (chest and lid, cart and wheels) arrive as separate nodes. Either the manifest gains a small `compound` table that names the parts and their offsets, or the level scripts place the parts individually as they do now.
+
+## Level files
+
+A level exports as two files plus a shared schema. The test hall produced a 48 KB `dungeon_hall.level.json` (402 piece instances of 62 piece kinds, 56 entities) and an 18 KB `dungeon_hall.geo.glb` holding two unique meshes.
+
+| File | Holds | Written by |
+| --- | --- | --- |
+| `<name>.level.json` | Meta, piece placements, entities with components | Exporter, level mode |
+| `<name>.geo.glb` | Meshes that are not kit pieces: ground, roof, terrain | Exporter, level mode |
+| `components.schema.json` | Component names, field types, defaults, ranges | Exporter (copy of its schema) |
+
+**Top-level keys of `level.json`**
+
+| Key | Meaning |
+| --- | --- |
+| `format`, `version` | `phx.level`, 1. The cook refuses versions it does not know. |
+| `name` | Level name; also the output file stem. |
+| `space`, `units` | `blender_z_up`, `m`. Positions and rotations are exactly as in Blender. |
+| `source` | Blend file name and exporter version, for debugging only. |
+| `kits` | Kit IDs the level uses, so the cook can check each kit manifest is present. |
+| `geometry` | Name of the unique-geometry glb, or null. |
+| `origin_bounds` | Min and max of piece origins and unique meshes. Not piece extents. |
+| `instances` | Piece name to a list of `[x, y, z, qx, qy, qz, qw]`. |
+| `entities` | Named things with components (below). |
+| `unique_meshes` | Triangle count and `shadow_only` flag for each mesh in the glb. |
+| `content_hash` | SHA-1 of the content; the cook skips unchanged levels. |
+
+**Instances are grouped by piece.** The cook can fill one instance buffer and one BLAS reference per piece without sorting. Pieces have no names here; they are positions only. A piece that a script must find (a door, a lever) is not a plain instance: it becomes an entity with a `StaticMesh` component and a name.
+
+**Entities** carry a name, a transform and a map of components:
+
+```json
+{ "name": "Light_01", "t": [-3.0, 18.4, 4.2], "q": [0, 0, 0, 1],
+  "components": { "PointLight": { "color": [1.0, 0.45, 0.14], "watts": 260.0,
+                                  "radius": 0.2, "contributes_gi": true, "flicker": true } } }
+
+{ "name": "GrassRegion_01", "t": [0, 0, 0], "q": [0, 0, 0, 1], "z": 0.01,
+  "polygons": [[[9.5, -11.0], [22.5, -11.0], [22.5, -4.0], [9.5, -4.0]]],
+  "components": { "GrassRegion": { "density": 1.0 } } }
+```
+
+**Axis conversion happens once, in the cook.** Blender (x, y, z) becomes (x, z, -y), the same mapping as the glTF exporter. A quaternion (x, y, z, w) becomes (x, z, -y, w). Both files stay in Blender space so the two cannot disagree.
+
+**The unique-geometry glb** holds only meshes with no kit piece behind them: the courtyard ground and the shadow-only roof in the test hall. Custom properties travel as glTF extras; the roof carries `phx_shadow_only = true`. The cook turns each mesh into a normal mesh asset and tags the roof so the raster pass skips it and the BVH keeps it.
+
+**Gameplay rules do not live here.** Win conditions, weapons and wave logic belong to the Luau scripts, which refer to entities by name. The level file only says what exists and where.
+
+## Level-specific assets and terrain
+
+Anything that belongs to one level and has no kit piece behind it is level-owned: terrain, ground, the roof, one-off set pieces, level-only materials. It exports in the level's own files, cooks into the level's bundle and unloads with the level. The test hall already works this way for its courtyard ground and roof.
+
+| Asset kind | Lives in | Owned by | Status |
+| --- | --- | --- | --- |
+| Kit piece | Kit glb, then the kit table | The kit, shared by every level | Exporter built |
+| Unique mesh (ground, roof, set piece) | `<name>.geo.glb` | The level | Exporter built |
+| Level-only material and textures | Inside the geo glb | The level | Exported with the glb; sharing by name is a cook decision |
+| Terrain heightfield | `<name>.terrain.r16` plus a `Terrain` entity | The level | Proposed, not built |
+| Markers (grass, spawns, windows) | Entities in `level.json` | The level | Exporter built |
+
+**Terrain has three options**
+
+| Option | How it works | Good for | Cost |
+| --- | --- | --- | --- |
+| Mesh terrain | Sculpted in Blender, exported as a unique mesh in the geo glb, one BLAS in the static BVH | Small levels, cliffs, caves, overhangs. Nothing new to build | Grass has no height source except a BVH ray cast at load. No LOD or tiling. Blend weights must ride on vertex data |
+| Heightfield | A 16-bit height grid exported from Blender, plus a `Terrain` entity. The engine builds the mesh and BLAS from the grid at load | Outdoor ground. Grass and gameplay sample height directly. Small file. Tiling and LOD are possible later | No overhangs or caves. Needs new exporter code and one new cook function |
+| Hybrid | Heightfield for the ground, ordinary unique meshes for cliffs and ruins that sit on it | A village with ruins and rock faces | Both paths to maintain, and seams where they meet |
+
+The first dungeon levels have flat ground, so none of this blocks them. A reasonable order is mesh terrain for the first outdoor test level, because it needs nothing new, and a heightfield when grass over uneven ground starts to matter. That choice is yours.
+
+**Heightfield export (proposed, not built).** An object named `Terrain` (or with `phx_marker = Terrain`) is sampled by ray casts straight down on a regular grid across its bounds. The exporter writes the 16-bit grid to `<name>.terrain.r16` and a `Terrain` entity with these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `origin` | World position of the grid's first corner, in Blender space |
+| `size_x`, `size_y` | Extent in metres |
+| `cells_x`, `cells_y` | Grid resolution |
+| `z_min`, `z_max` | Height range that the 16-bit values map onto |
+| `file` | Name of the raw height file |
+
+With a heightfield, the grass samples it under every blade. A `GrassRegion` then needs only its polygon, and its `z` field becomes a fallback.
+
+**Rules that apply to all level-owned geometry**
+
+- Each unique mesh costs one BLAS, where each kit piece costs one for all its instances. The hall has 2 unique meshes against 62 piece kinds. Merge small one-off meshes in Blender, and let the exporter's stats line show the count.
+- Textures used by only one level stay in that level's glb. A texture two levels need belongs in a kit.
+- Terrain and unique meshes go into the static BVH like any other geometry. Only shadow-only meshes, such as the roof, are kept out of the raster pass.
+- Terrain counts toward `origin_bounds`, so the level's extent stays correct.
+
+## Components
+
+A component is a name plus a flat list of typed fields. Blender only ever supplies the values. The exporter checks them against the schema, and the cook turns each one into the engine's plain struct. Each entity in the level file is a transform plus a map of components.
+
+| Component | Fields | Used for | Authored in Blender as |
+| --- | --- | --- | --- |
+| Tag (implicit) | name hash from the entity name | Script events and `find(tag)` by name | The object's name |
+| StaticMesh | `piece` | A kit piece a script or system must find | `phx_piece` plus `phx_entity = True` |
+| PointLight | `color`, `watts`, `radius`, `contributes_gi`, `flicker` | Lights, GI contribution, flicker | A point light object |
+| SpawnPoint | `group`: player, zombie, loot, generic | Spawning and loot placement | `PlayerSpawn`, `ZombieSpawn_NN`, `LootPoint_NN` empties |
+| GrassRegion | `density` 0 to 1, plus polygons | Mesh-shader grass | A flat mesh named `GrassRegion_NN` |
+| GodRayWindow | `width`, `height` | Light-shaft effects at windows | `GodRay_NN` empty |
+| SkyOpening | `size_x`, `size_y` | Sky ambient, probes, rain | `SkyOpening_NN` empty |
+| Trigger | `size` (vec3), `once` | Script events on enter | Any empty with `Trigger.size` set |
+
+Transform is implicit on every entity. The roof is not a component: it is a mesh flagged shadow-only in the glb.
+
+**Field types:** `bool`, `int`, `float` (optional min and max), `string`, `vec3`, `color`, `enum`. A wrong type, a value out of range, an unknown field or an unknown component stops the export and names the object.
+
+**Adding a component to an object** needs no script change. Add a custom property named `Component.field` in Blender's Object properties panel, for example `Trigger.size` as a float array of length 3, `6, 6, 3`. Omitted fields take the schema default.
+
+**Defining a new component** takes four steps:
+
+1. Add its entry (fields, types, defaults) to `COMPONENTS` in the exporter. The exporter writes the schema file next to the level.
+2. Add its ID to `WorldComponentId` and its struct in C++, with the usual `static constexpr u32 ID`.
+3. Write one plain function in the cook that converts the JSON fields to that struct, and one in the engine that attaches it when a level loads. A table of name, ID and the two functions replaces any base class.
+4. If artists need a name prefix for it, add one line to `KINDS` in the exporter.
+
+A sketch of steps 2 and 3. The type names (\`JsonValue\`, \`ByteWriter\`, \`World\`) are placeholders for whatever the engine and cook already have:
+
+```cpp
+struct PointLightComponent {
+    static constexpr u32 ID = WorldComponentId::PointLight;
+    float color[3];
+    float watts;
+    float radius;
+    u8 contributes_gi;
+    u8 flicker;
+};
+
+void Cook_PointLight(const JsonValue& fields, ByteWriter& out);       // cook: JSON fields to bytes
+void Attach_PointLight(World& world, EntityId e, ByteReader& in);     // engine: bytes to component
+```
+
+## Blender export script
+
+`phx_export_level.py` is one file with two modes, kit and level. It runs from Blender's Text Editor (Alt+P) or headless. The hall script `phx_dungeon_hall.py` now tags every placed piece with `phx_piece`, so the hall exports without edits.
+
+```
+# level (the open .blend, or a level built by script)
+blender -b hall.blend --python phx_export_level.py -- --out export
+
+# kit (open the pack's own .blend)
+blender -b pack.blend --python phx_export_level.py -- --mode kit --name dungeon_arch --out export
+```
+
+A relative `--out` resolves next to the saved `.blend`, or next to the script when the file is unsaved. The script calls a view-layer update first, because objects created by a script have identity world matrices until one runs. Without it every position came out as zero.
+
+**What it checks.** Errors stop the export before any file is written, with the object name in the message. In the headless run the exit code is 1.
+
+| Check | Result |
+| --- | --- |
+| Piece scale is not 1, or is negative | Error |
+| Component field has the wrong type or is out of range | Error |
+| Unknown component or unknown field in a `Component.field` property | Error |
+| Duplicate entity name, or a name over 64 characters | Error |
+| `GrassRegion` is not a mesh | Error |
+| Nothing found in the export collections | Error |
+| No `phx_piece`, but the mesh name looks like a kit piece | Warning, mesh name used |
+| Spot, area or sun light | Warning, not exported |
+| Object has a parent | Warning, world transform used |
+| Object is none of piece, light, marker or component carrier | Warning, skipped |
+
+**What was tested** (Blender 5.3, headless):
+
+- The hall exported 402 instances of 62 piece kinds, 56 entities and 2 unique meshes. Light, spawn, grass-region, window and sky-opening entities came out with the expected components and defaults.
+- A deliberately broken copy (scale -1 on a floor tile, density 5, a misspelt field, an unknown component) reported all four errors, exited 1 and wrote nothing.
+- Marking a piece with `phx_entity` and adding a `Trigger.size` property produced a `StaticMesh` entity and a `Trigger` entity.
+- Kit mode on the props pack wrote 338 pieces in about 5 seconds.
+
+**Not covered yet**
+
+- The glTF files were written but not read back or loaded by a cook, because the cook does not exist yet.
+- Parent hierarchies are flattened, and animation is ignored.
+- Only point lights are exported.
+- The exporter does not look at object visibility. Anything in `Level`, `Lights`, `Gameplay` or `Roof` is exported.
+
+## Invoking the pipeline: kits versus levels
+
+A `.blend` file does not say what it is. The same exporter handles both, so the build has to be told. Proposal: the command names the type, and a small build manifest lists the inputs so nobody types paths. Only the exporter side is built today (`--mode kit|level`). The Python build script and manifest below are a design, not code.
+
+|  | Kit (a pack) | Level |
+| --- | --- | --- |
+| Source | Purchased pack `.blend`, read only | Your own level `.blend` |
+| Exporter mode | `--mode kit` | `--mode level` (default) |
+| Exporter output | `<name>.kit.glb` and `<name>.kit.manifest.json` | `<name>.level.json`, `<name>.geo.glb`, `components.schema.json` |
+| Cook output | Mesh and material assets, kit table (piece name to asset ID) | Binary level file |
+| Cache key | Hash of the kit `.glb` | Hash of `level.json` and `geo.glb`, plus the kit tables it names |
+| Depends on | Nothing | The kit tables of every kit it uses |
+| Changes | Rarely, when a pack updates | Every editing session |
+
+**Commands (proposed)**
+
+- `phx_build.py kit dungeon_arch` exports and cooks one kit.
+- `phx_build.py level dungeon_hall` exports and cooks one level. It fails early if a kit it needs has not been cooked, and says which.
+- `phx_build.py all` cooks every kit first, then every level. Anything whose hash is unchanged is skipped.
+
+Under the hood each command runs Blender headless with the matching mode: `blender -b <file.blend> --python phx_export_level.py -- --mode kit --out <dir> --name <name>`. Swap `kit` for `level` for a level.
+
+**Build manifest (proposed)**
+
+A small `pipeline.toml` next to the sources lists each input once with its type. Example shape:
+
+- `[kit.dungeon_arch]` with `blend = "source/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"`
+- `[kit.dungeon_props]` with `blend = "source/Fantastic_Dungeon_Pack_Props_BLEND.blend"`
+- `[level.dungeon_hall]` with `blend = "levels/dungeon_hall.blend"` and `kits = ["dungeon_arch", "dungeon_props"]`
+
+The `kits` list is what lets the build order the work and know which kit tables a level depends on. It can be cross-checked against the piece names the exporter finds in `level.json`.
+
+**OPEN: how the type is declared.** Pick one.
+
+- Manifest, as above. One place to look, and the type cannot be guessed wrong from a file name. Costs one extra file to keep in step.
+- Folder convention: `kits/` and `levels/`. No extra file, but moving a file changes what it is, and the kit list per level has to come from somewhere else.
+- A custom property on the scene, such as `phx_source_type`, read by the exporter. Travels with the `.blend`, but a purchased pack would need editing, which you do not want.
+
+**Guards (proposed, not built)**
+
+- Level mode refuses a file with no entities and no `phx_piece` instances, and kit mode refuses a file that has them. Either mix-up then fails with a plain message instead of exporting something wrong.
+- The exported files record their own type, so the cook can reject a kit file passed as a level.
+
+**The hall generator add-on.** The PHX Level Tools add-on only builds test scenes inside Blender. It is not part of this pipeline. You save the generated scene as a `.blend`, list it as a level in the manifest, and the build treats it like any other level.
+
+## Cook step, runtime formats and caching
+
+The cook is a C++ executable that reads the exporter's files and writes the engine's binary formats. A Python build script decides what is stale and calls it. File extensions and layouts below are provisional.
+
+| Part | Python build script | C++ cook executable |
+| --- | --- | --- |
+| Run Blender headless for each source `.blend` | Yes | No |
+| Hash inputs, decide what is stale, order the work | Yes | No |
+| Check JSON against `components.schema.json` | Yes, fast fail with object names | Yes, again on load |
+| glTF to mesh and material assets | No | Yes |
+| Write binary kit tables and level files | No | Yes |
+| Axis conversion | No | Yes, once |
+
+**Cooking a kit** gives one mesh asset per piece, one asset per distinct material, and a kit table from piece name to asset ID. It is keyed by the hash of the kit `.glb`.
+
+**Cooking a level**
+
+1. Validate `level.json` against the schema and the format version.
+2. Resolve every piece name through the kit tables. An unknown piece is an error that lists all unknown names at once.
+3. Convert axes: positions and rotations from Blender space to engine space, once.
+4. Cook the meshes in the geo `.glb`. A mesh flagged `shadow_only` is tagged so the raster pass skips it and the BVH keeps it.
+5. Write the level file: a header with version and hash, then instance groups (piece asset ID, count, transforms), then the entity table (name hash, transform, component blobs keyed by component ID), then grass polygons.
+6. Write a dependency list of the kit tables and glbs used, so a changed kit re-cooks every level that uses it.
+
+**At load time**
+
+- Static instances build a TLAS once. Each piece has one BLAS shared by all its instances, so 402 hall instances need 62 BLAS builds.
+- The shadow-only roof goes into the BVH and not into the raster pass. Sun rays under the roof are blocked and only windows and the courtyard let light in.
+- Entities become engine entities. Each component blob goes through its `Attach_` function. Scripts reach entities by name hash.
+- `GrassRegion` polygons and density feed the mesh-shader grass. `SkyOpening` and `GodRayWindow` feed the lighting and shaft passes.
+
+**Caching.** A level is re-cooked when its `content_hash`, any kit table it depends on, or the cook's own version changes. A kit is re-cooked when the hash of its `.glb` changes. Exporter output and cooked output both go in `.gitignore`.
+
+```
+project/
+  source/    purchased packs (not in the repo)
+  scripts/   Blender scripts and the build script
+  export/    exporter output: kit glb + manifest, level json + geo glb
+  cooked/    engine formats, derived and disposable
+```
+
+## Open questions and build order
+
+**Open questions**
+
+- [ ] Where does the component schema live? Today it is a dictionary in the exporter, copied out as `components.schema.json`. Alternatives: a shared JSON file the exporter and cook both read, or the C++ side owning it and generating the JSON.
+- [ ] Light units. `level.json` carries Blender watts. The glTF exporter converts watts to candela with its own factor. Decide which unit the engine's `PointLight` uses and where the conversion happens, once.
+- [ ] Multi-part props (chest and lid, cart and wheels): a `compound` table in the kit manifest, or place the parts individually.
+- [ ] Which kit pieces need an identity, such as doors and levers? Today the artist sets `phx_entity` on the object. A list in the kit manifest could do it instead.
+- [ ] Should the exporter read the kit manifests and check piece names itself, or leave that to the cook? Doing it in the exporter fails faster, inside Blender.
+- [ ] Grass height. A `GrassRegion` stores one z for the whole polygon. With a heightfield terrain the grass samples it; with mesh terrain it must ray-cast the BVH at load (see Level-specific assets and terrain).
+- [ ] Baked data per level, such as light-probe caches. Where it is stored and what invalidates it.
+- [ ] Levels larger than one load: whether the format leaves room for chunks later.
+- [ ] Terrain for the first outdoor level: mesh, heightfield or hybrid.
+- [ ] Terrain material blending (dirt, grass, stone): vertex colours on a mesh, or a weight map beside a heightfield.
+- [ ] A limit on unique meshes per level, above which the exporter warns.
+
+**Suggested build order**
+
+1. Exporter on the test hall, kit mode on both packs. Done for the hall and the props pack; run kit mode on the architecture pack.
+2. Cook one kit piece (a floor tile) from the glb and draw it in the engine.
+3. Level loader for instances only: read `level.json`, resolve names, draw the floor and walls.
+4. Static BVH from the instances: one BLAS per piece, one TLAS.
+5. Entities: `Tag`, `PointLight`, `SpawnPoint`, then attach and read them back in a test.
+6. `GrassRegion` polygons feeding the grass pass.
+7. The shadow-only roof in the BVH, checked against the courtyard and window light.
+8. The Python build script with hashing and incremental cooks.
