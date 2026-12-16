@@ -232,7 +232,7 @@ void Attach_PointLight(World& world, EntityId e, ByteReader& in);     // engine:
 blender -b hall.blend --python phx_export_level.py -- --out export
 
 # kit (open the pack's own .blend)
-blender -b pack.blend --python phx_export_level.py -- --mode kit --name dungeon_arch --out export
+blender -b pack.blend --python phx_export_level.py -- --mode kit --name dungeon_architecture --out export
 ```
 
 A relative `--out` resolves next to the saved `.blend`, or next to the script when the file is unsaved. The script calls a view-layer update first, because objects created by a script have identity world matrices until one runs. Without it every position came out as zero.
@@ -282,7 +282,7 @@ A `.blend` file does not say what it is. The same exporter handles both, so the 
 
 **Commands (proposed)**
 
-- `phx_build.py kit dungeon_arch` exports and cooks one kit.
+- `phx_build.py kit dungeon_architecture` exports and cooks one kit.
 - `phx_build.py level dungeon_hall` exports and cooks one level. It fails early if a kit it needs has not been cooked, and says which.
 - `phx_build.py all` cooks every kit first, then every level. Anything whose hash is unchanged is skipped.
 
@@ -292,9 +292,9 @@ Under the hood each command runs Blender headless with the matching mode: `blend
 
 A small `pipeline.toml` next to the sources lists each input once with its type. Example shape:
 
-- `[kit.dungeon_arch]` with `blend = "source/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"`
+- `[kit.dungeon_architecture]` with `blend = "source/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"`
 - `[kit.dungeon_props]` with `blend = "source/Fantastic_Dungeon_Pack_Props_BLEND.blend"`
-- `[level.dungeon_hall]` with `blend = "levels/dungeon_hall.blend"` and `kits = ["dungeon_arch", "dungeon_props"]`
+- `[level.dungeon_hall]` with `blend = "levels/dungeon_hall.blend"` and `kits = ["dungeon_architecture", "dungeon_props"]`
 
 The `kits` list is what lets the build order the work and know which kit tables a level depends on. It can be cross-checked against the piece names the exporter finds in `level.json`.
 

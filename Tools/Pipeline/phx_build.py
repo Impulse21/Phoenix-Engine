@@ -4,7 +4,7 @@ Reads a pipeline.toml, runs Blender headless to export kits and levels, then run
 executable on the exported files. Anything whose inputs have not changed is skipped.
 
 Usage:
-    python phx_build.py --project Samples/Horde/pipeline.toml kit dungeon_arch
+    python phx_build.py --project Samples/Horde/pipeline.toml kit dungeon_architecture
     python phx_build.py --project Samples/Horde/pipeline.toml level dungeon_hall
     python phx_build.py --project Samples/Horde/pipeline.toml all
     add --force to rebuild everything it touches
@@ -15,12 +15,12 @@ pipeline.toml (committed; paths are relative to the toml file, absolute paths al
     cook     = "../../.build/windows-release/bin/PhxCook.exe"
     # exporter = "..."     optional; defaults to ../Blender/phx_export_level.py next to this script
 
-    [kit.dungeon_arch]
+    [kit.dungeon_architecture]
     blend = "${packs}/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"
 
     [level.dungeon_hall]
     blend = "Content/levels/dungeon_hall.blend"
-    kits  = ["dungeon_arch"]
+    kits  = ["dungeon_architecture"]
 
 pipeline.local.toml (next to pipeline.toml, NOT committed; one per machine):
 

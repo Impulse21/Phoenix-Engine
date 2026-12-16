@@ -15,6 +15,12 @@ CTestTestfile.cmake
 **/pipeline.local.toml
 **/Cooked/
 
+# Python (pipeline scripts)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
 # Blender backup files
 *.blend1
 *.blend2

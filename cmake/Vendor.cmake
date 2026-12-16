@@ -256,6 +256,20 @@ if(NOT TARGET cgltf::cgltf)
     target_include_directories(cgltf SYSTEM INTERFACE "${cgltf_SOURCE_DIR}")
 endif()
 
+# ── nlohmann/json ─────────────────────────────────────────────────────────────
+# Used by Tools/PhxCook only, to read the exporter's level.json and kit manifests.
+# The engine never reads JSON at runtime. json.tar.xz is the project's slim
+# release archive (headers + CMakeLists.txt), much smaller than a git clone.
+set(JSON_BuildTests OFF CACHE INTERNAL "")
+set(JSON_Install    OFF CACHE INTERNAL "")
+
+FetchContent_Declare(json
+    URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+)
+
+FetchContent_MakeAvailable(json)
+phx_vendor_optimize(nlohmann_json::nlohmann_json)
+
 # ── stb (stb_image, stb_image_resize2) ───────────────────────────────────────
 # Single-header, no CMakeLists.txt, same FetchContent_Populate + hand-declared
 # INTERFACE target trick as cgltf/hlslpp. stb doesn't tag releases at all, so

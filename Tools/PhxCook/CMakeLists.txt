@@ -2,6 +2,25 @@ add_executable(PhxCook
     "PhxCook.cpp"
     "KitCook.cpp"
     "LevelCook.cpp"
+    "JsonRead.cpp"
+    "KitManifest.cpp"
+    "LevelFile.cpp"
 )
 
 phx_add_app(PhxCook)
+
+# cgltf: headers only. Its function bodies are compiled once, in PhxEngine's
+# PhxEngine/Core/cgltf_impl.cpp, and PhxCook's calls resolve to that copy
+# through the PhxEngine link above. Do not define CGLTF_IMPLEMENTATION here:
+# that would give duplicate symbols. If PhxEngine ever stops compiling
+# cgltf_impl.cpp, PhxCook will fail to link with undefined cgltf_* symbols.
+#
+# meshoptimizer: a normal static library, so nothing to watch out for.
+#
+# nlohmann/json: header-only. Include it only from the parser .cpp files (via
+# JsonRead.h), never from a header, to keep its compile cost contained.
+target_link_libraries(PhxCook PRIVATE
+    cgltf::cgltf
+    meshoptimizer
+    nlohmann_json::nlohmann_json
+)

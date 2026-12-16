@@ -17,7 +17,7 @@ HOW TO RUN
   in the Text Editor, set OUT_DIR below, press Alt+P.
   Headless:
     blender -b hall.blend --python phx_export_level.py -- --out export
-    blender -b pack.blend --python phx_export_level.py -- --mode kit --name dungeon_arch --out export
+    blender -b pack.blend --python phx_export_level.py -- --mode kit --name dungeon_architecture --out export
 
 The level file stays in Blender space (Z up, 1 unit = 1 m). The cook converts axes once.
 Errors stop the export (nothing half-written is left behind); warnings are listed at the end.
