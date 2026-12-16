@@ -6,10 +6,12 @@ include(cmake/Compiler.cmake)
 include(cmake/Platform.cmake)
 include(cmake/Vendor.cmake)
 include(cmake/SlangShader.cmake) # Shader compilation helper
+include(cmake/App.cmake)         # phx_add_app() for Samples/Tests/Tools
 
 # -- Options ---
 option(PHX_BUILD_SAMPLES "Build sample applications" OFF)
 option(PHX_BUILD_TESTS "Build test applications" OFF)
+option(PHX_BUILD_TOOLS "Build offline tools (PhxCook)" OFF)
 
 # -- Create LibraryW ---
 add_library(PhxEngine STATIC)
@@ -203,4 +205,8 @@ endif()
 
 if(PHX_BUILD_TESTS)
     add_subdirectory(Tests)
+endif()
+
+if(PHX_BUILD_TOOLS)
+    add_subdirectory(Tools)
 endif()

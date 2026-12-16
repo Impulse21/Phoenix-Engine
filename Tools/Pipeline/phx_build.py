@@ -12,7 +12,7 @@ Usage:
 pipeline.toml (committed; paths are relative to the toml file, absolute paths also work):
 
     [tools]
-    cook     = "../../build/Tools/PhxCook/Release/PhxCook.exe"
+    cook     = "../../.build/windows-release/bin/PhxCook.exe"
     # exporter = "..."     optional; defaults to ../Blender/phx_export_level.py next to this script
 
     [kit.dungeon_arch]
@@ -34,8 +34,9 @@ The local file is read after the main file and its [tools] and [paths] entries w
 containing ${name} is filled in from [paths]. If [tools] blender is set nowhere, the PHX_BLENDER
 environment variable is tried, then 'blender' on the PATH.
 
-Status: the Blender command line matches the tested exporter. The cook executable's command
-line (kit / level, --in, --kits, --out) is a proposal; change it here when the cook exists.
+Status: the Blender command line matches the tested exporter. The cook command line matches
+Tools/PhxCook: a positional mode (kit / level), then engine CVars in -name=value form
+(-cook_in, -cook_manifest, -cook_kits, -cook_out). A non-zero exit code means the cook failed.
 """
 
 import argparse
@@ -211,7 +212,7 @@ def build_kit(project, name, force):
 
     kits_out = project["cooked"] / "kits"
     kits_out.mkdir(parents=True, exist_ok=True)
-    run([project["cook"], "kit", "--in", glb, "--manifest", manifest, "--out", kits_out])
+    run([project["cook"], "kit", f"-cook_in={glb}", f"-cook_manifest={manifest}", f"-cook_out={kits_out}"])
 
     stamp.write_text(key)
 
@@ -240,8 +241,8 @@ def build_level(project, name, force):
 
     levels_out = project["cooked"] / "levels"
     levels_out.mkdir(parents=True, exist_ok=True)
-    run([project["cook"], "level", "--in", level_json,
-         "--kits", project["cooked"] / "kits", "--out", levels_out])
+    run([project["cook"], "level", f"-cook_in={level_json}",
+         f"-cook_kits={project['cooked'] / 'kits'}", f"-cook_out={levels_out}"])
 
     stamp.write_text(key)
 
