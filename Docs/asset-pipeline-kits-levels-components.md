@@ -232,7 +232,7 @@ void Attach_PointLight(World& world, EntityId e, ByteReader& in);     // engine:
 blender -b hall.blend --python phx_export_level.py -- --out export
 
 # kit (open the pack's own .blend)
-blender -b pack.blend --python phx_export_level.py -- --mode kit --name dungeon_architecture --out export
+blender -b pack.blend --python phx_export_level.py -- --mode kit --name dungeon_arch --out export
 ```
 
 A relative `--out` resolves next to the saved `.blend`, or next to the script when the file is unsaved. The script calls a view-layer update first, because objects created by a script have identity world matrices until one runs. Without it every position came out as zero.
@@ -282,7 +282,7 @@ A `.blend` file does not say what it is. The same exporter handles both, so the 
 
 **Commands (proposed)**
 
-- `phx_build.py kit dungeon_architecture` exports and cooks one kit.
+- `phx_build.py kit dungeon_arch` exports and cooks one kit.
 - `phx_build.py level dungeon_hall` exports and cooks one level. It fails early if a kit it needs has not been cooked, and says which.
 - `phx_build.py all` cooks every kit first, then every level. Anything whose hash is unchanged is skipped.
 
@@ -292,9 +292,9 @@ Under the hood each command runs Blender headless with the matching mode: `blend
 
 A small `pipeline.toml` next to the sources lists each input once with its type. Example shape:
 
-- `[kit.dungeon_architecture]` with `blend = "source/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"`
+- `[kit.dungeon_arch]` with `blend = "source/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"`
 - `[kit.dungeon_props]` with `blend = "source/Fantastic_Dungeon_Pack_Props_BLEND.blend"`
-- `[level.dungeon_hall]` with `blend = "levels/dungeon_hall.blend"` and `kits = ["dungeon_architecture", "dungeon_props"]`
+- `[level.dungeon_hall]` with `blend = "levels/dungeon_hall.blend"` and `kits = ["dungeon_arch", "dungeon_props"]`
 
 The `kits` list is what lets the build order the work and know which kit tables a level depends on. It can be cross-checked against the piece names the exporter finds in `level.json`.
 
@@ -351,6 +351,81 @@ project/
   export/    exporter output: kit glb + manifest, level json + geo glb
   cooked/    engine formats, derived and disposable
 ```
+
+### Cooked level: JSON first, binary later
+
+The cook does not have to write binary for a level. A level is mostly metadata, so the first runtime format can be a resolved JSON file, with binary added later behind the same cook command once a profile or a very large level asks for it. Meshes and textures stay binary. Where earlier text in this section says the cook writes binary level files, read it as the later step. This is a proposal, and the IDs and hashes below are illustrative.
+
+What the cook has already done by the time the file is written:
+
+- Piece names are resolved to asset IDs. An optional `debug_name` is kept for reading.
+- Axes are converted once, from Blender Z up to engine Y up. Positions go `(x, y, z)` to `(x, z, -y)` and quaternions `(x, y, z, w)` to `(x, z, -y, w)`. Grass points follow the same mapping.
+- A `counts` block comes first, so the allocator can size itself after parsing.
+- The kit hashes it was cooked against are stored, so a re-cooked kit is caught on load.
+- Each entity carries a `name_hash`. The cook fails if two names in one level collide.
+- Component fields are copied as the exporter wrote them. `watts` is still Blender watts until the light-unit question below is decided.
+
+64-bit IDs are written as hex strings, because JSON numbers are doubles and would lose precision.
+
+```json
+{
+ "format": "phx.level.cooked", "version": 1, "cook_version": 1,
+ "name": "dungeon_hall",
+ "content_hash": "5fa7e656a3f4...",
+ "kit_deps": [
+  {"kit": "dungeon_arch",  "hash": "9c1e04..."},
+  {"kit": "dungeon_props", "hash": "b27d51..."}
+ ],
+ "counts": {
+  "instance_groups": 62, "instances": 402,
+  "entities": 56, "components": 61,
+  "grass_polygons": 2, "unique_meshes": 2
+ },
+ "instance_groups": [
+  {"piece": "0x3fa91c07d2e45b10",
+   "debug_name": "MOD_Column_01_large",
+   "transforms": [
+    {"p": [-6.0, 0.0, 14.0], "q": [0, 0, 0, 1]},
+    {"p": [ 6.0, 0.0, 14.0], "q": [0, 0, 0, 1]}
+   ]}
+ ],
+ "entities": [
+  {"name": "Light_01", "name_hash": "0x7c21e9a4",
+   "p": [-3.0, 4.2, -18.4], "q": [0, 0, 0, 1],
+   "components": {
+    "PointLight": {"color": [1.0, 0.45, 0.14], "watts": 260.0,
+                   "radius": 0.2, "contributes_gi": true, "flicker": true}
+   }}
+ ],
+ "grass": [
+  {"height": 0.01, "density": 1.0,
+   "points": [[9.5, 11.0], [22.5, 11.0], [22.5, 4.0], [9.5, 4.0]]}
+ ],
+ "unique_meshes": ["0x51d3a8e0b9c47f21", "0x0be6c2f4a1d83950"]
+}
+```
+
+**Binary later.** The binary file would hold the same content in the same order: a fixed header with the counts, section offsets and kit hashes, then flat arrays of instance groups, instances (position and quaternion), entities, component references and blobs, grass polygons and an optional string table. Names are dropped from component fields and read by position through the component field tables. A loader written for the JSON can keep the same structs and counts, which is why swapping later is cheap.
+
+```cpp
+struct LevelHeader {
+    u32 magic;              // 'PHXL'
+    u32 format_version;     // refuse to load on mismatch, re-cook instead
+    u32 cook_version;
+    u8  content_hash[20];
+    u32 instance_group_count, instance_count;
+    u32 entity_count, component_count, component_blob_bytes;
+    u32 grass_polygon_count, grass_point_count;
+    u32 unique_mesh_count, string_bytes;
+    u32 off_groups, off_instances, off_entities, off_components,
+        off_blobs, off_grass, off_unique_meshes, off_strings;
+    u32 kit_dep_count;      // then kit_dep_count x { u32 kit_id; u8 hash[20]; }
+};
+```
+
+**Component blobs.** Write fields one by one through a per-component field table (name, type, offset, optional range), not a raw struct copy. Then a change to a component struct is handled by the table instead of silently breaking old files, and the same table can serve the JSON loader, the binary loader and script bindings. For 56 entities, speed does not matter.
+
+**OPEN: how the type of file is chosen.** Cooked JSON now and binary later, or binary from the start. Where the C++ field tables are the source of truth, and the exporter's schema file is dumped from them instead of the other way around.
 
 ## Open questions and build order
 
