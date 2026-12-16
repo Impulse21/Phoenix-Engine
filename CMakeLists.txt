@@ -66,6 +66,7 @@ target_sources(PhxEngine PRIVATE
     "PhxEngine/Core/Log.cpp"
     "PhxEngine/Core/UUID.cpp"
     "PhxEngine/Core/CVar.cpp"
+    "PhxEngine/Core/CoreSystems.cpp"
     "PhxEngine/Core/Thread.cpp"
     "PhxEngine/Core/SystemTime.cpp"
     "PhxEngine/Core/Jobs.cpp"

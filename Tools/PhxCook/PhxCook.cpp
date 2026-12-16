@@ -8,7 +8,8 @@
 // means failed, and the script does not write the stamp.
 //
 // The tool has its own main() instead of going through Runtime, because it needs
-// no window, RHI or frame loop, and it has to return an exit code.
+// no window, RHI or frame loop, and it has to return an exit code. It starts the
+// same core subsystems as Runtime through CoreSystems, so the two stay in step.
 
 #include "KitCook.h"
 #include "LevelCook.h"
@@ -16,11 +17,7 @@
 #include <PhxEngine/Core/PhxDefines.h>
 #include <PhxEngine/Core/CVar.h>
 #include <PhxEngine/Core/Log.h>
-#include <PhxEngine/Core/Thread.h>
-#include <PhxEngine/Core/SystemTime.h>
-#include <PhxEngine/Core/Jobs.h>
-#include <PhxEngine/Memory/Memory.h>
-#include <PhxEngine/VFS/VFS.h>
+#include <PhxEngine/Core/CoreSystems.h>
 
 #include <cstdio>
 #include <cstring>
@@ -128,14 +125,7 @@ int main(int argc, char* argv[])
         return Exit_BadUsage;
     }
 
-    // -- Bring-up: same order as Runtime::Initialize, minus window and RHI ---
-    CVar::Initialize(Span<char*>(argv, argc));
-    Log::Initialize();
-    Thread::Initialize();
-    SystemTime::Initialize();
-    Memory::Initialize();
-    Jobs::Initialize();
-    VFS::Initialize();
+    CoreSystems::Initialize(Span<char*>(argv, argc));
 
     int exit_code = Exit_BadUsage;
     switch (mode)
@@ -144,12 +134,7 @@ int main(int argc, char* argv[])
         case CookMode::Level:   exit_code = RunLevel(); break;
     }
 
-    // -- Shutdown: same order as Runtime::Shutdown ---
-    Jobs::Shutdown();
-    VFS::Shutdown();
-    Memory::Shutdown();
-    Log::Shutdown();
-    CVar::Shutdown();
+    CoreSystems::Shutdown();
 
     return exit_code;
 }

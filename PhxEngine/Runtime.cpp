@@ -5,7 +5,7 @@
 #include <PhxEngine/Core/Profile.h>
 #include <PhxEngine/Core/Log.h>
 #include <PhxEngine/Core/CVar.h>
-#include <PhxEngine/Core/Thread.h>
+#include <PhxEngine/Core/CoreSystems.h>
 #include <PhxEngine/Core/SystemTime.h>
 #include <PhxEngine/Core/Jobs.h>
 #include <PhxEngine/Core/Profile.h>
@@ -39,6 +39,7 @@ namespace
 {
     IApplication*   s_app       = nullptr;
     bool            s_running   = false; 
+    bool            s_headless  = false;
 
     u32             s_frame_idx = 0;
     u64             s_max_frames = 0;
@@ -59,20 +60,14 @@ void phx::Runtime::Initialize(IApplication* app, Span<char*> args)
     s_app = app;
     s_running = true;
 
-    CVar::Initialize(args);
-
-    // Logging doesn't use memory allocators, so init first to allow logging during engine init
-    Log::Initialize();
+    CoreSystems::Initialize(args);
     PHX_LOG_INFO(Log::Channels::Engine, "Initialising PhxEngine");
-
-    Thread::Initialize();
-    SystemTime::Initialize();
-    Memory::Initialize();
-    Jobs::Initialize();
-    VFS::Initialize();
     
     VFS::Mount("engine_shaders://", PHX_ENGINE_SHADER_DIR);
-    if (CVar_engine_headless.Get())
+
+    // Read once: Run and Shutdown must agree with what Initialize created, even if the CVar changes later.
+    s_headless = CVar_engine_headless.Get();
+    if (s_headless)
     {
         PHX_LOG_INFO(Log::Channels::Engine, "Running in headless mode (no window or RHI)");
     }
@@ -132,7 +127,9 @@ void phx::Runtime::Run()
     while (s_running)
     {
         PHX_PROFILE_FRAME();
-        phx::platform::PollEvents();
+        // No window in headless mode, so the platform layer was never started.
+        if (!s_headless)
+            phx::platform::PollEvents();
 
         if (s_window.IsValid() && phx::platform::ShouldClose(s_window))
         {
@@ -144,7 +141,7 @@ void phx::Runtime::Run()
         const float dt = static_cast<float>(SystemTime::TimeBetweenTicks(s_last_frame_tick, now_tick));
         s_last_frame_tick = now_tick;
 
-        if (!rhi::BeginFrame())
+        if (!s_headless && !rhi::BeginFrame())
             return;
 
         {
@@ -194,17 +191,15 @@ void phx::Runtime::Shutdown()
 
     // Viewport teardown happens inside rhi::Shutdown() — it's owned by the
     // context, not a separate resource the app destroys.
-    phx::rhi::Shutdown();
+    if (!s_headless)
+        phx::rhi::Shutdown();
+
     if (s_window.IsValid())
     {
         phx::platform::DestroyOSWindow(s_window);
     }
     
-    Jobs::Shutdown();
-    VFS::Shutdown();
-    Memory::Shutdown();
-    Log::Shutdown();
-    CVar::Shutdown();
+    CoreSystems::Shutdown();
 }
 
 void phx::Runtime::RequestExit()
