@@ -25,6 +25,8 @@ PHX_CVAR_INT(max_frames, 0, "Max Number of frames");
 PHX_CVAR_INT(engine_window_width, 1280, "Initial window width");
 PHX_CVAR_INT(engine_window_height, 720, "Initial window height");
 PHX_CVAR_BOOL(engine_headless, false, "Run the engine without creating a window or initializing the RHI. Useful for dedicated servers or command-line tools.");
+PHX_CVAR_INT(engine_max_fps, 0, "CPU frame rate cap when windowed (0 = uncapped; v-sync still applies)");
+PHX_CVAR_INT(engine_headless_max_fps, 60, "CPU frame rate cap in headless mode (0 = uncapped)");
 
 PHX_CVAR_BOOL(rhi_enable_validation, false, "Enable RHI validation layers (if supported by the platform)");
 PHX_CVAR_BOOL(rhi_enable_best_practices, true, "Enable best practices validation (if supported by the platform)");
@@ -32,7 +34,7 @@ PHX_CVAR_BOOL(rhi_enable_sync_validation, false, "Enable synchronization validat
 PHX_CVAR_BOOL(rhi_enable_gpu_assisted, false, "Enable GPU assisted validation (if supported by the platform) (Warning: Very Expensive!)");
 
 PHX_CVAR_BOOL(rhi_enable_fullscreen, false, "Enable Fullscreen swapchain");
-PHX_CVAR_BOOL(rhi_enable_vsync, false, "Enable v-sync");
+PHX_CVAR_BOOL(rhi_enable_vsync, true, "Enable v-sync");
 PHX_CVAR_BOOL(rhi_enable_hdr, false, "Enable enables HDR (if supported by montor)");
 
 namespace
@@ -48,6 +50,41 @@ namespace
     phx::platform::OSWindowHandle s_window;
 
     int64_t s_last_frame_tick = 0;
+    int64_t s_next_frame_tick = 0;   // Limiter deadline; 0 = not pacing.
+
+    // Paces the loop to max_fps using an accumulating deadline: each frame's
+    // deadline is the previous one + period, so oversleep jitter averages out
+    // instead of drifting the rate down. If we fall more than a frame behind
+    // we resync rather than bursting frames to catch up.
+    void LimitFrameRate()
+    {
+        const int max_fps = s_headless
+            ? CVar_engine_headless_max_fps.Get()
+            : CVar_engine_max_fps.Get();
+
+        if (max_fps <= 0)
+        {
+            s_next_frame_tick = 0;
+            return;
+        }
+
+        const int64_t period_ticks = static_cast<int64_t>(
+            (1.0 / static_cast<double>(max_fps)) / phx::platform::SystemTime::GetTickDelta());
+
+        const int64_t now_tick = SystemTime::GetCurrentTick();
+
+        if (s_next_frame_tick == 0 || now_tick - s_next_frame_tick > period_ticks)
+        {
+            s_next_frame_tick = now_tick;
+        }
+        else if (now_tick < s_next_frame_tick)
+        {
+            PHX_PROFILE_SCOPE_N("Frame Limiter Wait");
+            SystemTime::WaitUntilTick(s_next_frame_tick);
+        }
+
+        s_next_frame_tick += period_ticks;
+    }
 }
 
 
@@ -127,6 +164,10 @@ void phx::Runtime::Run()
     while (s_running)
     {
         PHX_PROFILE_FRAME();
+
+        // Before polling input so the frame samples input as late as possible.
+        LimitFrameRate();
+
         // No window in headless mode, so the platform layer was never started.
         if (!s_headless)
             phx::platform::PollEvents();

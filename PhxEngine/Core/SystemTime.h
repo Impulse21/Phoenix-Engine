@@ -6,14 +6,13 @@
 
 namespace phx::SystemTime
 {
-    // Must be called once (see Engine::Initialize) before any of the
-    // Ticks-to-* conversions below are meaningful.
     void Initialize();
 
-    // Query the current value of the performance counter.
     int64_t GetCurrentTick();
 
     void BusyLoopSleep(float sleepTime);
+
+    void WaitUntilTick(int64_t deadline_tick);
 
     inline double TicksToSeconds(int64_t tickCount);
     inline double TicksToMillisecs(int64_t tickCount);

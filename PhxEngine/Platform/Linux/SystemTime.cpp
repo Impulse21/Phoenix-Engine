@@ -1,5 +1,6 @@
 #include <PhxEngine/Platform/SystemTime.h>
 
+#include <errno.h>
 #include <time.h>
 
 using namespace phx::platform;
@@ -31,4 +32,15 @@ int64_t SystemTime::GetCurrentTick()
 double SystemTime::GetTickDelta()
 {
     return g_tick_delta;
+}
+
+void SystemTime::SleepUntilTick(int64_t tick)
+{
+    struct timespec ts;
+    ts.tv_sec  = static_cast<time_t>(tick / 1000000000LL);
+    ts.tv_nsec = static_cast<long>(tick % 1000000000LL);
+
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr) == EINTR)
+    {
+    }
 }
