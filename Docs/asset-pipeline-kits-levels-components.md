@@ -44,22 +44,67 @@ The exporter reads only what the scripts and artists put in the file: object nam
 - **Transforms:** kit pieces use position and rotation only. Negative or non-uniform scale on a piece is an error, because it flips winding and breaks BLAS builds.
 - **Markers:** empties and flat meshes with all ray visibilities off. They never appear in a render and never become geometry.
 
-**Names and properties that become entities**
+**Properties that become entities**
 
-| Name or property | Object type | Becomes |
+| Property | On | Becomes |
 | --- | --- | --- |
-| `phx_piece` | mesh instance | Placement of a kit piece (StaticMesh) |
-| `PlayerSpawn` | empty | SpawnPoint, group `player` |
-| `ZombieSpawn_NN` | empty | SpawnPoint, group `zombie`; local +Y faces the hall centre |
-| `LootPoint_NN` | empty | SpawnPoint, group `loot` |
-| `Light_NN` | point light | PointLight, plus `contributes_gi` and `flicker` |
-| `GrassRegion_NN` | flat mesh | GrassRegion polygon, plus `density` |
-| `GodRay_NN` | empty | GodRayWindow, plus `width` and `height` |
-| `SkyOpening_NN` | empty | SkyOpening, plus `size_x` and `size_y` |
-| `Roof_Shadow` | mesh | Shadow-only geometry in the level glTF |
-| `Component.field` custom property | any object | Adds that component to the entity (see Components) |
+| `phx_piece` | a mesh in `Level` | A placement of a kit piece, which is an instance |
+| `phx_shadow_only` | a unique mesh in `Level` or `Roof` | Geometry flag: kept in the BVH, skipped by the raster pass |
+| `Component.field` | any object | Adds that component and makes the object an entity. Object names are only labels |
+| none | a point light in `Lights` | A `PointLight` entity, filled from the Blender light |
 
-The `phx_marker` property (for example `GrassRegion`, `GodRayWindow`) overrides the name prefix when both are present, so artists can rename a marker without changing what it is.
+## Setting up a Blender level: rules and workflows
+
+The exporter looks at three things on each object: which collection it is in, its custom properties, and sometimes its name. This section is the short version of the rules, then the steps for the jobs you will actually do.
+
+### The rules in one place
+
+1. **Only four collections are exported:** `Level`, `Lights`, `Gameplay` and `Roof`. Anything else, including `Preview`, is ignored.
+2. **A kit piece** is a mesh in `Level` that carries the custom property `phx_piece`, set to the pack’s object name (for example `MOD_Floor_01_O_straight_med`). It becomes an instance. Scale must be 1, with no flips and no stretch.
+3. **A light** is a point light. Its colour, power and radius are exported. Other light types are skipped with a warning.
+4. **Anything else becomes an entity only if something says so.** The only way to say so is a Component.field custom property.
+5. **Everything unrecognised is skipped with a warning,** so a stray object never breaks an export.
+
+### One way to make an entity
+
+An object becomes an entity only through `Component.field` custom properties, for example `SpawnPoint.group = zombie`. Object names are labels and mean nothing to the exporter. The older routes are gone from the exporter and the hall generator: name patterns such as `ZombieSpawn_03`, the `phx_marker` property, flat properties such as `density`, and `phx_entity`. An object that uses only those is skipped with a warning.
+
+The only exceptions are not about entities. `phx_piece` says which kit piece a mesh is, `phx_shadow_only` flags geometry, and a point light needs no property because its colour, power and radius come from the light itself.
+
+### Workflow A: build a level from kit pieces
+
+1. Open the level `.blend` and make sure the four collections exist.
+2. Bring pieces in with File > Append, choosing the objects from the pack’s `.blend` files.
+3. Duplicate with Alt+D (linked duplicate), so copies share one mesh. That is what keeps the instance count high and the draw cost low.
+4. Set `phx_piece` on each placed piece. If it is missing, the exporter falls back to the mesh name when it starts with a prefix from `pipeline.toml`, and warns that it guessed.
+5. Keep scale at 1 and use only position and rotation.
+
+The level scripts do steps 2 to 5 for you. I have tested the exporter on scenes the scripts built. I have not tested a level placed entirely by hand in Blender.
+
+### Workflow B: add lights, spawns and other gameplay objects
+
+- **Light:** add a point light in `Lights`. Optional extra properties such as `PointLight.flicker = true`.
+- **Spawn point:** add an empty in `Gameplay` and set `SpawnPoint.group` to `player`, `zombie`, `loot` or `generic`.
+- **Grass region:** add a flat mesh in `Gameplay`, set `GrassRegion.density` (0 to 1), and turn all its ray visibilities off so it never renders.
+- **God ray window, sky opening:** empties in `Gameplay` with `GodRayWindow.width` and `GodRayWindow.height`, or `SkyOpening.size_x` and `SkyOpening.size_y`.
+- **Trigger volume:** an empty with `Trigger.size` and, optionally, `Trigger.once`.
+- **A placed piece that needs a name for scripts** (a door, a lever): give it any `Component.field` property. If it has no other component, add `StaticMesh.piece` set to the same name as its `phx_piece`. A mismatch is an error.
+
+### Workflow C: unique level geometry
+
+A mesh in `Level` or `Roof` that is not a kit piece (the courtyard ground, the roof) is exported once into the level’s glTF. For shadow-only geometry such as the roof, set `phx_shadow_only = true`, and turn off camera visibility so it still casts shadows.
+
+### Workflow D: the hall generator
+
+Install the PHX Level Tools add-on, set the pack folder once in its preferences, then use the PHX tab in the 3D View sidebar. It builds a hall that follows every rule above, so it is the best example to open and inspect. Save the result as a `.blend` and list it as a level in `pipeline.toml`.
+
+### Workflow E: export and build
+
+You do not run the exporter by hand. `phx_build.py level <name>` runs Blender headless, runs the exporter with the right kit prefixes from `pipeline.toml`, and passes the result to the cook. Errors stop the export and list every offending object by name. Run the exporter from the Text Editor only when you are debugging it.
+
+### Workflow F: a new component
+
+Follow the four-step recipe in the Components section. Blender needs nothing installed for it. The component exists as soon as the schema knows it and an object carries a `Component.field` property.
 
 ## Kit export
 
@@ -160,7 +205,7 @@ Anything that belongs to one level and has no kit piece behind it is level-owned
 
 The first dungeon levels have flat ground, so none of this blocks them. A reasonable order is mesh terrain for the first outdoor test level, because it needs nothing new, and a heightfield when grass over uneven ground starts to matter. That choice is yours.
 
-**Heightfield export (proposed, not built).** An object named `Terrain` (or with `phx_marker = Terrain`) is sampled by ray casts straight down on a regular grid across its bounds. The exporter writes the 16-bit grid to `<name>.terrain.r16` and a `Terrain` entity with these fields:
+**Heightfield export (proposed, not built).** An object named `Terrain`, or one with a `Terrain.field` property, is sampled by ray casts straight down on a regular grid across its bounds. The exporter writes the 16-bit grid to `<name>.terrain.r16` and a Terrain entity with these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -186,12 +231,12 @@ A component is a name plus a flat list of typed fields. Blender only ever suppli
 | Component | Fields | Used for | Authored in Blender as |
 | --- | --- | --- | --- |
 | Tag (implicit) | name hash from the entity name | Script events and `find(tag)` by name | The object's name |
-| StaticMesh | `piece` | A kit piece a script or system must find | `phx_piece` plus `phx_entity = True` |
-| PointLight | `color`, `watts`, `radius`, `contributes_gi`, `flicker` | Lights, GI contribution, flicker | A point light object |
-| SpawnPoint | `group`: player, zombie, loot, generic | Spawning and loot placement | `PlayerSpawn`, `ZombieSpawn_NN`, `LootPoint_NN` empties |
-| GrassRegion | `density` 0 to 1, plus polygons | Mesh-shader grass | A flat mesh named `GrassRegion_NN` |
-| GodRayWindow | `width`, `height` | Light-shaft effects at windows | `GodRay_NN` empty |
-| SkyOpening | `size_x`, `size_y` | Sky ambient, probes, rain | `SkyOpening_NN` empty |
+| StaticMesh | `piece` | A kit piece a script or system must find | A kit piece with `StaticMesh.piece` set to its `phx_piece` name |
+| PointLight | `color`, `watts`, `radius`, `contributes_gi`, `flicker` | Lights, GI contribution, flicker | A point light object, no property needed |
+| SpawnPoint | `group`: player, zombie, loot, generic | Spawning and loot placement | An empty with `SpawnPoint.group` |
+| GrassRegion | `density` 0 to 1, plus polygons | Mesh-shader grass | A flat mesh with `GrassRegion.density` |
+| GodRayWindow | `width`, `height` | Light-shaft effects at windows | An empty with `GodRayWindow.width` and `.height` |
+| SkyOpening | `size_x`, `size_y` | Sky ambient, probes, rain | An empty with `SkyOpening.size_x` and `.size_y` |
 | Trigger | `size` (vec3), `once` | Script events on enter | Any empty with `Trigger.size` set |
 
 Transform is implicit on every entity. The roof is not a component: it is a mesh flagged shadow-only in the glb.
@@ -256,7 +301,7 @@ A relative `--out` resolves next to the saved `.blend`, or next to the script wh
 
 - The hall exported 402 instances of 62 piece kinds, 56 entities and 2 unique meshes. Light, spawn, grass-region, window and sky-opening entities came out with the expected components and defaults.
 - A deliberately broken copy (scale -1 on a floor tile, density 5, a misspelt field, an unknown component) reported all four errors, exited 1 and wrote nothing.
-- Marking a piece with `phx_entity` and adding a `Trigger.size` property produced a `StaticMesh` entity and a `Trigger` entity.
+- Giving a piece a `StaticMesh.piece` property and a `Trigger.once` property produced a StaticMesh entity with a Trigger component, and a separate empty with `Trigger.size` produced a Trigger entity. Old-style objects (`phx_marker` only) were skipped with a warning.
 - Kit mode on the props pack wrote 338 pieces in about 5 seconds.
 
 **Not covered yet**
@@ -434,7 +479,7 @@ struct LevelHeader {
 - [ ] Where does the component schema live? Today it is a dictionary in the exporter, copied out as `components.schema.json`. Alternatives: a shared JSON file the exporter and cook both read, or the C++ side owning it and generating the JSON.
 - [ ] Light units. `level.json` carries Blender watts. The glTF exporter converts watts to candela with its own factor. Decide which unit the engine's `PointLight` uses and where the conversion happens, once.
 - [ ] Multi-part props (chest and lid, cart and wheels): a `compound` table in the kit manifest, or place the parts individually.
-- [ ] Which kit pieces need an identity, such as doors and levers? Today the artist sets `phx_entity` on the object. A list in the kit manifest could do it instead.
+- [ ] Which kit pieces need an identity, such as doors and levers? Today the artist adds a `Component.field` property to the object. A list in the kit manifest could do it instead.
 - [ ] Should the exporter read the kit manifests and check piece names itself, or leave that to the cook? Doing it in the exporter fails faster, inside Blender.
 - [ ] Grass height. A `GrassRegion` stores one z for the whole polygon. With a heightfield terrain the grass samples it; with mesh terrain it must ray-cast the BVH at load (see Level-specific assets and terrain).
 - [ ] Baked data per level, such as light-probe caches. Where it is stored and what invalidates it.

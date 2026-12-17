@@ -17,7 +17,7 @@ HOW TO RUN
   in the Text Editor, set OUT_DIR below, press Alt+P.
   Headless:
     blender -b hall.blend --python phx_export_level.py -- --out export
-    blender -b pack.blend --python phx_export_level.py -- --mode kit --name dungeon_architecture --out export
+    blender -b pack.blend --python phx_export_level.py -- --mode kit --name dungeon_arch --out export
 
 The level file stays in Blender space (Z up, 1 unit = 1 m). The cook converts axes once.
 Errors stop the export (nothing half-written is left behind); warnings are listed at the end.
@@ -43,14 +43,16 @@ EXPORT_GLB = True                 # write the unique-geometry glTF (level mode)
 EXPORTER_VERSION = 1
 
 EXPORT_COLLECTIONS = ("Level", "Lights", "Gameplay", "Roof")      # "Preview" is never exported
-KIT_PREFIXES = {"MOD_": "dungeon_architecture", "SM_PROP_": "dungeon_props"}   # piece name prefix -> kit id
+# piece name prefix -> kit id. These defaults are for running by hand from Blender. The build script
+# overrides them from pipeline.toml with --kit <id>=<prefix> (one per kit), so the ids always match.
+KIT_PREFIXES = {"MOD_": "dungeon_arch", "SM_PROP_": "dungeon_props"}
 SKIP_PIECE = re.compile(r"^(UCX_|UBX_|UCP_)|_Collision$")          # collision meshes in packs
 
 # =============================================================================
 # COMPONENT SCHEMA: what a level entity may carry. Types: bool int float string vec3 color enum.
 # The cook validates against the copy written to components.schema.json.
-# A custom property "Component.field" on any object adds that component; the flat names
-# used by the level scripts (density, flicker ...) are accepted for the matching component.
+# The ONE rule: a custom property "Component.field" on an object adds that component to it.
+# (Point lights also get PointLight automatically, filled from the Blender light.)
 # =============================================================================
 COMPONENTS = {
     "PointLight": {
@@ -83,23 +85,13 @@ COMPONENTS = {
     },
 }
 
-# object name pattern (or phx_marker value) -> (component, preset field values)
-KINDS = [
-    (re.compile(r"^PlayerSpawn"), "SpawnPoint", {"group": "player"}),
-    (re.compile(r"^ZombieSpawn_\d+$"), "SpawnPoint", {"group": "zombie"}),
-    (re.compile(r"^LootPoint_\d+$"), "SpawnPoint", {"group": "loot"}),
-    (re.compile(r"^GrassRegion_\d+$"), "GrassRegion", {}),
-    (re.compile(r"^GodRay_\d+$"), "GodRayWindow", {}),
-    (re.compile(r"^SkyOpening_\d+$"), "SkyOpening", {}),
-]
-MARKERS = {"GrassRegion": "GrassRegion", "GodRayWindow": "GodRayWindow", "SkyOpening": "SkyOpening",
-           "Trigger": "Trigger"}
-
 errors, warnings = [], []
 
 
 def err(obj, msg):
-    errors.append(f"{getattr(obj, 'name', obj)}: {msg}")
+    text = f"{getattr(obj, 'name', obj)}: {msg}"
+    if text not in errors:
+        errors.append(text)
 
 
 def warn(obj, msg):
@@ -132,8 +124,9 @@ def script_folder():
 
 
 def parse_args():
-    global MODE, OUT_DIR, NAME
+    global MODE, OUT_DIR, NAME, KIT_PREFIXES
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    kit_args = {}
     i = 0
     while i < len(argv):
         if argv[i] == "--mode" and i + 1 < len(argv):
@@ -142,8 +135,15 @@ def parse_args():
             OUT_DIR = argv[i + 1]; i += 2
         elif argv[i] == "--name" and i + 1 < len(argv):
             NAME = argv[i + 1]; i += 2
+        elif argv[i] == "--kit" and i + 1 < len(argv):
+            kit_id, _, prefix = argv[i + 1].partition("=")
+            if not kit_id or not prefix:
+                raise RuntimeError(f"--kit expects <id>=<prefix>, got {argv[i + 1]!r}")
+            kit_args[prefix] = kit_id; i += 2
         else:
             i += 1
+    if kit_args:                          # any --kit replaces the built-in defaults
+        KIT_PREFIXES = kit_args
 
 
 def out_folder():
@@ -218,13 +218,11 @@ def check_type(obj, comp, field, spec, value):
 
 
 def build_component(obj, comp, preset):
-    """Fill a component's fields: schema default < preset < flat property < 'Comp.field' property."""
+    """Fill a component's fields: schema default < preset (from the object) < 'Comp.field' property."""
     schema = COMPONENTS[comp]
     out = {k: spec["default"] for k, spec in schema.items() if "default" in spec}
     out.update(preset)
     for key in obj.keys():
-        if key in schema:
-            out[key] = obj[key]                         # flat name used by the level scripts
         if key.startswith(comp + "."):
             field = key[len(comp) + 1:]
             if field not in schema:
@@ -303,13 +301,13 @@ def export_level():
             warn(obj, "has a parent; world transform is used")
         loc = obj.matrix_world.translation
         scale = obj.matrix_world.to_scale()
-        marker = obj.get("phx_marker")
 
         # ---- kit piece placement ------------------------------------------------
-        # A piece becomes a named entity (so scripts can find it) when it has phx_entity = True
-        # or any "Component.field" property; otherwise it is a plain instance.
+        # A piece becomes a named entity (so scripts can find it) when it has any "Component.field"
+        # property; otherwise it is a plain instance. A piece with no other component can be named by
+        # adding StaticMesh.piece (set to the same name as phx_piece).
         piece_entity = None
-        if obj.type == "MESH" and coll == "Level" and marker is None:
+        if obj.type == "MESH" and coll == "Level":
             piece = piece_name_of(obj)
             if piece:
                 if max(abs(abs(c) - 1.0) for c in scale) > 1e-3 or min(scale) < 0:
@@ -318,7 +316,7 @@ def export_level():
                     if piece.startswith(prefix):
                         kits_used.add(kit)
                 extra = dotted_components(obj)
-                if obj.get("phx_entity") or extra:
+                if extra:
                     piece_entity = (piece, extra)
                 else:
                     instances.setdefault(piece, []).append(vec(loc) + quat_xyzw(obj))
@@ -326,8 +324,7 @@ def export_level():
                     continue
 
         # ---- unique geometry ----------------------------------------------------
-        if obj.type == "MESH" and coll in ("Level", "Roof") and marker in (None, "RoofShadow") \
-                and not piece_entity and not any(rx.match(obj.name) for rx, _, _ in KINDS):
+        if obj.type == "MESH" and coll in ("Level", "Roof") and not piece_entity and not dotted_components(obj):
             unique_objs.append(obj)
             continue
 
@@ -335,27 +332,24 @@ def export_level():
         comps = {}
         if piece_entity:
             piece, extra = piece_entity
-            comps["StaticMesh"] = {"piece": piece}
+            comps["StaticMesh"] = build_component(obj, "StaticMesh", {"piece": piece})
+            if comps["StaticMesh"].get("piece") != piece:
+                err(obj, f"StaticMesh.piece {comps['StaticMesh'].get('piece')!r} does not match phx_piece {piece!r}")
             for comp in extra:
                 if comp != "StaticMesh":
                     comps[comp] = build_component(obj, comp, {})
-        elif obj.type == "LIGHT":
-            if obj.data.type != "POINT":
-                warn(obj, f"{obj.data.type} lights are not exported (only POINT)")
-                continue
-            preset = {"color": list(obj.data.color), "watts": obj.data.energy, "radius": obj.data.shadow_soft_size}
-            comps["PointLight"] = build_component(obj, "PointLight", preset)
         else:
-            for rx, comp, preset in KINDS:
-                if rx.match(obj.name):
-                    comps[comp] = build_component(obj, comp, preset)
-            if marker in MARKERS and MARKERS[marker] not in comps:
-                comps[MARKERS[marker]] = build_component(obj, MARKERS[marker], {})
+            if obj.type == "LIGHT":
+                if obj.data.type != "POINT":
+                    warn(obj, f"{obj.data.type} lights are not exported (only POINT)")
+                    continue
+                preset = {"color": list(obj.data.color), "watts": obj.data.energy, "radius": obj.data.shadow_soft_size}
+                comps["PointLight"] = build_component(obj, "PointLight", preset)
             for comp in dotted_components(obj):
                 if comp not in comps:
                     comps[comp] = build_component(obj, comp, {})
         if not comps:
-            warn(obj, "not a kit piece, light, marker or component carrier; skipped")
+            warn(obj, "not a kit piece, light or component carrier (no Component.field property); skipped")
             continue
         if obj.name in seen_names:
             err(obj, "duplicate entity name")
