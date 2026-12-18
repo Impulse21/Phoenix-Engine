@@ -41,22 +41,23 @@ namespace
         ReadFloats(*bounds, "max", "origin_bounds", 3, errors, out.bounds_max);
     }
 
-    // "instances": { "<piece>": [[x, y, z, qx, qy, qz, qw], ...], ... }
-    void ParseInstances(const Json& root, JsonErrors& errors, LevelFile& out)
+    // "static_pieces": { "<piece>": [ {"t": [x, y, z], "q": [x, y, z, w]}, ... ], ... }
+    // Same "t"/"q" transform shape as entities.
+    void ParseStaticPieces(const Json& root, JsonErrors& errors, LevelFile& out)
     {
-        const Json* instances = FindObject(root, "instances", "", errors);
-        if (!instances)
+        const Json* pieces = FindObject(root, "static_pieces", "", errors);
+        if (!pieces)
             return;
 
-        out.instances.reserve(instances->size());
+        out.static_pieces.reserve(pieces->size());
 
-        for (const auto& item : instances->items())
+        for (const auto& item : pieces->items())
         {
-            const std::string where = std::format("instances '{}'", item.key());
+            const std::string where = std::format("static_pieces '{}'", item.key());
 
             if (item.key().empty())
             {
-                errors.Add("instances", "has an empty piece name");
+                errors.Add("static_pieces", "has an empty piece name");
                 continue;
             }
 
@@ -67,24 +68,26 @@ namespace
                 continue;
             }
 
-            InstanceGroup& group = out.instances.emplace_back();
+            StaticPieceGroup& group = out.static_pieces.emplace_back();
             group.piece = item.key();
             group.transforms.reserve(placements.size());
 
             for (size_t i = 0; i < placements.size(); ++i)
             {
-                float values[7];
-                if (!ReadFloatArray(placements[i], std::format("{}[{}]", where, i), 7, errors, values))
-                    continue;
+                const Json& placement = placements[i];
+                const std::string placement_where = std::format("{}[{}]", where, i);
 
-                PieceTransform& transform = group.transforms.emplace_back();
-                transform.t[0] = values[0];
-                transform.t[1] = values[1];
-                transform.t[2] = values[2];
-                transform.q[0] = values[3];
-                transform.q[1] = values[4];
-                transform.q[2] = values[5];
-                transform.q[3] = values[6];
+                if (!placement.is_object())
+                {
+                    errors.Add(placement_where, std::format("expected an object with \"t\" and \"q\", got {}", placement.type_name()));
+                    continue;
+                }
+
+                PieceTransform transform;
+                const bool has_t = ReadFloats(placement, "t", placement_where, 3, errors, transform.t);
+                const bool has_q = ReadFloats(placement, "q", placement_where, 4, errors, transform.q);
+                if (has_t && has_q)
+                    group.transforms.push_back(transform);
             }
         }
     }
@@ -299,7 +302,7 @@ bool phx::cook::ParseLevelFile(const char* path, LevelFile& out)
 
     ParseGeometry    (root, errors, out);
     ParseOriginBounds(root, errors, out);
-    ParseInstances   (root, errors, out);
+    ParseStaticPieces(root, errors, out);
     ParseEntities    (root, errors, out);
     ParseUniqueMeshes(root, errors, out);
 

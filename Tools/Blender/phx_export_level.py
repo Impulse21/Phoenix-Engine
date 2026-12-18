@@ -12,6 +12,11 @@ Two modes:
                     <out>/<name>.kit.glb            every piece, one node per piece
                     <out>/<name>.kit.manifest.json  piece name, bounds, triangles, materials
 
+level.json layout (Blender space, Z up, metres):
+  static_pieces  placed kit pieces with no identity: { piece name: [ {"t": [x,y,z], "q": [x,y,z,w]}, ... ] }
+  entities       named things with components: [ {"name", "t", "q", "components": {...}}, ... ]
+  Both use the same "t" (position) and "q" (rotation quaternion) fields.
+
 HOW TO RUN
   In Blender: open the level .blend (or build it with the hall script), open this file
   in the Text Editor, set OUT_DIR below, press Alt+P.
@@ -281,7 +286,7 @@ def piece_name_of(obj):
 def export_level():
     name = asset_name()
     out = out_folder()
-    instances = {}          # piece -> list of [x,y,z,qx,qy,qz,qw]
+    static_pieces = {}      # piece -> list of {"t": [x,y,z], "q": [x,y,z,w]}, the same transform shape as entities
     entities = []
     unique_objs = []
     seen_names = set()
@@ -304,7 +309,7 @@ def export_level():
 
         # ---- kit piece placement ------------------------------------------------
         # A piece becomes a named entity (so scripts can find it) when it has any "Component.field"
-        # property; otherwise it is a plain instance. A piece with no other component can be named by
+        # property; otherwise it is a static piece. A piece with no other component can be named by
         # adding StaticMesh.piece (set to the same name as phx_piece).
         piece_entity = None
         if obj.type == "MESH" and coll == "Level":
@@ -319,7 +324,7 @@ def export_level():
                 if extra:
                     piece_entity = (piece, extra)
                 else:
-                    instances.setdefault(piece, []).append(vec(loc) + quat_xyzw(obj))
+                    static_pieces.setdefault(piece, []).append({"t": vec(loc), "q": quat_xyzw(obj)})
                     grow(loc)
                     continue
 
@@ -386,7 +391,7 @@ def export_level():
     if unique_objs and EXPORT_GLB:
         geo_file = f"{name}.geo.glb"
 
-    if not instances and not entities and not unique_objs:
+    if not static_pieces and not entities and not unique_objs:
         err("scene", "nothing to export (no objects in Level / Lights / Gameplay / Roof)")
 
     if errors:
@@ -403,10 +408,10 @@ def export_level():
         "kits": sorted(kits_used),
         "geometry": geo_file,
         "origin_bounds": {"min": vec(bounds_min), "max": vec(bounds_max)},
-        "instances": {k: instances[k] for k in sorted(instances)},
+        "static_pieces": {k: static_pieces[k] for k in sorted(static_pieces)},
         "entities": entities,
         "unique_meshes": unique_stats,
-        "stats": {"instance_count": sum(len(v) for v in instances.values()), "piece_kinds": len(instances),
+        "stats": {"static_piece_count": sum(len(v) for v in static_pieces.values()), "piece_kinds": len(static_pieces),
                   "entities": len(entities), "unique_meshes": len(unique_objs)},
     }
     blob = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode()
@@ -490,7 +495,7 @@ def main():
         raise RuntimeError(msg)
     doc, out_path = result
     if MODE == "level":
-        print(f"PHX level exported to {out_path}: {doc['stats']['instance_count']} instances of "
+        print(f"PHX level exported to {out_path}: {doc['stats']['static_piece_count']} static pieces of "
               f"{doc['stats']['piece_kinds']} pieces, {doc['stats']['entities']} entities, "
               f"{doc['stats']['unique_meshes']} unique meshes, hash {doc['content_hash'][:10]}")
     else:

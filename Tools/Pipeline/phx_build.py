@@ -4,23 +4,25 @@ Reads a pipeline.toml, runs Blender headless to export kits and levels, then run
 executable on the exported files. Anything whose inputs have not changed is skipped.
 
 Usage:
-    python phx_build.py --project Samples/Horde/pipeline.toml kit dungeon_architecture
+    python phx_build.py --project Samples/Horde/pipeline.toml kit dungeon_arch
     python phx_build.py --project Samples/Horde/pipeline.toml level dungeon_hall
     python phx_build.py --project Samples/Horde/pipeline.toml all
     add --force to rebuild everything it touches
+    add --export-only to run Blender and the exporter and stop there (no cook, no cache stamps)
 
 pipeline.toml (committed; paths are relative to the toml file, absolute paths also work):
 
     [tools]
-    cook     = "../../.build/windows-release/bin/PhxCook.exe"
+    cook     = "../../build/Tools/PhxCook/Release/PhxCook.exe"
     # exporter = "..."     optional; defaults to ../Blender/phx_export_level.py next to this script
 
-    [kit.dungeon_architecture]
-    blend = "${packs}/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"
+    [kit.dungeon_arch]
+    blend  = "${packs}/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"
+    prefix = "MOD_"          # piece-name prefix; levels use it to recognise this kit's pieces
 
     [level.dungeon_hall]
     blend = "Content/levels/dungeon_hall.blend"
-    kits  = ["dungeon_architecture"]
+    kits  = ["dungeon_arch"]
 
 pipeline.local.toml (next to pipeline.toml, NOT committed; one per machine):
 
@@ -76,7 +78,7 @@ def fill_variables(text, variables, where):
     return re.sub(r"\$\{([A-Za-z0-9_]+)\}", lookup, text)
 
 
-def load_project(toml_path):
+def load_project(toml_path, export_only=False):
     toml_path = Path(toml_path).resolve()
     if not toml_path.is_file():
         sys.exit(f"pipeline file not found: {toml_path}")
@@ -117,12 +119,14 @@ def load_project(toml_path):
         "kits": {},
         "levels": {},
         "kits_done": set(),     # kits already handled in this run, so 'all' does not repeat them
+        "export_only": export_only,
     }
 
     for name, entry in raw.get("kit", {}).items():
         if "blend" not in entry:
             sys.exit(f"{toml_path.name}: [kit.{name}] is missing 'blend'")
-        project["kits"][name] = {"blend": resolve(entry["blend"], f"[kit.{name}] blend")}
+        project["kits"][name] = {"blend": resolve(entry["blend"], f"[kit.{name}] blend"),
+                                 "prefix": entry.get("prefix")}
 
     for name, entry in raw.get("level", {}).items():
         if "blend" not in entry:
@@ -139,8 +143,9 @@ def load_project(toml_path):
 def check_tools(project):
     """Fail early, with the setting to change, instead of deep inside a subprocess."""
     checks = [("blender", "[tools] blender / PHX_BLENDER"),
-              ("cook", "[tools] cook"),
               ("exporter", "[tools] exporter")]
+    if not project["export_only"]:                  # the cook is not needed just to export
+        checks.append(("cook", "[tools] cook"))
     for key, setting in checks:
         if not project[key].is_file():
             sys.exit(f"{key} not found: {project[key]}\n  Check {setting}.")
@@ -175,10 +180,23 @@ def run(command):
         sys.exit(f"command failed with exit code {result.returncode}: {command[0]}")
 
 
-def run_blender_export(project, blend, mode, name, out_dir):
+def run_blender_export(project, blend, mode, name, out_dir, kits=()):
     out_dir.mkdir(parents=True, exist_ok=True)
-    run([project["blender"], "-b", blend, "--python", project["exporter"], "--",
-         "--mode", mode, "--out", out_dir, "--name", name])
+    command = [project["blender"], "-b", blend, "--python", project["exporter"], "--",
+               "--mode", mode, "--out", out_dir, "--name", name]
+    for kit in kits:                       # kit ids and prefixes come from pipeline.toml
+        prefix = project["kits"][kit]["prefix"]
+        if prefix:
+            command += ["--kit", f"{kit}={prefix}"]
+    run(command)
+
+
+def list_files(folder, names):
+    """Print each exporter output file with its size, so an export-only run shows what it made."""
+    for name in names:
+        path = folder / name
+        if path.is_file():
+            print(f"    wrote {path}  ({path.stat().st_size / 1024:.1f} KB)")
 
 
 # ---------------------------------------------------------------------------
@@ -194,6 +212,19 @@ def build_kit(project, name, force):
         return
     project["kits_done"].add(name)
     entry = project["kits"][name]
+    out_dir = project["exported"] / "kits"
+    glb = out_dir / f"{name}.kit.glb"
+    manifest = out_dir / f"{name}.kit.manifest.json"
+
+    if project["export_only"]:
+        # Export only: always run the exporter, never touch the cook or the cache stamps.
+        print(f"kit {name}: exporting")
+        run_blender_export(project, entry["blend"], "kit", name, out_dir)
+        require_file(glb, "exporter output")
+        require_file(manifest, "exporter output")
+        list_files(out_dir, [glb.name, manifest.name])
+        return
+
     stamp = kit_stamp_path(project, name)
     key = hash_files([entry["blend"], project["exporter"], project["cook"]])
 
@@ -202,11 +233,7 @@ def build_kit(project, name, force):
         return
     print(f"kit {name}: building")
 
-    out_dir = project["exported"] / "kits"
     run_blender_export(project, entry["blend"], "kit", name, out_dir)
-
-    glb = out_dir / f"{name}.kit.glb"
-    manifest = out_dir / f"{name}.kit.manifest.json"
     require_file(glb, "exporter output")
     require_file(manifest, "exporter output")
 
@@ -219,6 +246,16 @@ def build_kit(project, name, force):
 
 def build_level(project, name, force):
     entry = project["levels"][name]
+    out_dir = project["exported"] / "levels"
+
+    if project["export_only"]:
+        # Exporting a level needs no cooked kits: only the cook resolves piece names through them.
+        print(f"level {name}: exporting")
+        run_blender_export(project, entry["blend"], "level", name, out_dir, entry["kits"])
+        level_json = out_dir / f"{name}.level.json"
+        require_file(level_json, "exporter output")
+        list_files(out_dir, [level_json.name, f"{name}.geo.glb", "components.schema.json"])
+        return
 
     # Kits first, so the level can resolve its piece names against their tables.
     for kit in entry["kits"]:
@@ -227,14 +264,15 @@ def build_level(project, name, force):
     stamp = project["cooked"] / "levels" / f"{name}.stamp"
     kit_stamps = [kit_stamp_path(project, kit) for kit in entry["kits"]]
     key = hash_files([entry["blend"], project["exporter"], project["cook"]] + kit_stamps)
+    prefixes = ",".join(f"{k}={project['kits'][k]['prefix']}" for k in entry["kits"])
+    key = hashlib.sha1((key + prefixes).encode()).hexdigest()
 
     if not force and is_up_to_date(stamp, key):
         print(f"level {name}: up to date")
         return
     print(f"level {name}: building")
 
-    out_dir = project["exported"] / "levels"
-    run_blender_export(project, entry["blend"], "level", name, out_dir)
+    run_blender_export(project, entry["blend"], "level", name, out_dir, entry["kits"])
 
     level_json = out_dir / f"{name}.level.json"
     require_file(level_json, "exporter output")
@@ -255,6 +293,8 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(description="Build PHX kits and levels.")
     parser.add_argument("--project", default="pipeline.toml", help="path to pipeline.toml")
     parser.add_argument("--force", action="store_true", help="rebuild even if nothing changed")
+    parser.add_argument("--export-only", action="store_true",
+                        help="run Blender and the exporter only; skip the cook and the cache stamps")
     parser.add_argument("command", choices=["kit", "level", "all"])
     parser.add_argument("name", nargs="?", help="kit or level name (not used by 'all')")
     args = parser.parse_args(argv)
@@ -268,7 +308,7 @@ def parse_args(argv):
 
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    project = load_project(args.project)
+    project = load_project(args.project, args.export_only)
     check_tools(project)
 
     if args.command == "kit":

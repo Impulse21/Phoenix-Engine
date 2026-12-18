@@ -77,6 +77,96 @@
       "cwd": "${workspaceFolder}",
       "terminal": "integrated",
       "preLaunchTask": "CMake: Build Current Preset"
+    },
+    {
+      "name": "(Windows) PhxCook kit dungeon_architecture",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${command:cmake.buildDirectory}/bin/PhxCook.exe",
+      "args": [
+        "kit",
+        "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_architecture.kit.glb",
+        "-cook_manifest=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_architecture.kit.manifest.json",
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "CMake: Build PhxCook"
+    },
+    {
+      "name": "(Linux) PhxCook kit dungeon_architecture",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${command:cmake.buildDirectory}/bin/PhxCook",
+      "args": [
+        "kit",
+        "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_architecture.kit.glb",
+        "-cook_manifest=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_architecture.kit.manifest.json",
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits"
+      ],
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated",
+      "preLaunchTask": "CMake: Build PhxCook"
+    },
+    {
+      "name": "(Windows) PhxCook kit dungeon_props",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${command:cmake.buildDirectory}/bin/PhxCook.exe",
+      "args": [
+        "kit",
+        "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_props.kit.glb",
+        "-cook_manifest=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_props.kit.manifest.json",
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "CMake: Build PhxCook"
+    },
+    {
+      "name": "(Linux) PhxCook kit dungeon_props",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${command:cmake.buildDirectory}/bin/PhxCook",
+      "args": [
+        "kit",
+        "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_props.kit.glb",
+        "-cook_manifest=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_props.kit.manifest.json",
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits"
+      ],
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated",
+      "preLaunchTask": "CMake: Build PhxCook"
+    },
+    {
+      "name": "(Windows) PhxCook level test_hall",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${command:cmake.buildDirectory}/bin/PhxCook.exe",
+      "args": [
+        "level",
+        "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/levels/test_hall.level.json",
+        "-cook_kits=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits",
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/levels"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "CMake: Build PhxCook"
+    },
+    {
+      "name": "(Linux) PhxCook level test_hall",
+      "type": "lldb",
+      "request": "launch",
+      "program": "${command:cmake.buildDirectory}/bin/PhxCook",
+      "args": [
+        "level",
+        "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/levels/test_hall.level.json",
+        "-cook_kits=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits",
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/levels"
+      ],
+      "cwd": "${workspaceFolder}",
+      "terminal": "integrated",
+      "preLaunchTask": "CMake: Build PhxCook"
     }
     ]
 }

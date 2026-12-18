@@ -16,7 +16,7 @@ The pipeline turns Blender work into files the engine loads without knowing Blen
 
 **Goals**
 
-- Repeated pieces stay instances: one mesh, one BLAS, many transforms.
+- Repeated pieces stay static pieces: one mesh, one BLAS, many transforms.
 - Gameplay markup (spawns, lights, grass regions, window openings, roof) travels in the level file as named entities with typed components.
 - A bad export fails at export or cook time with the object name in the message, not at runtime.
 - Re-cooking is incremental: unchanged inputs are skipped.
@@ -48,7 +48,7 @@ The exporter reads only what the scripts and artists put in the file: object nam
 
 | Property | On | Becomes |
 | --- | --- | --- |
-| `phx_piece` | a mesh in `Level` | A placement of a kit piece, which is an instance |
+| `phx_piece` | a mesh in `Level` | A placement of a kit piece, which is a static piece |
 | `phx_shadow_only` | a unique mesh in `Level` or `Roof` | Geometry flag: kept in the BVH, skipped by the raster pass |
 | `Component.field` | any object | Adds that component and makes the object an entity. Object names are only labels |
 | none | a point light in `Lights` | A `PointLight` entity, filled from the Blender light |
@@ -60,7 +60,7 @@ The exporter looks at three things on each object: which collection it is in, it
 ### The rules in one place
 
 1. **Only four collections are exported:** `Level`, `Lights`, `Gameplay` and `Roof`. Anything else, including `Preview`, is ignored.
-2. **A kit piece** is a mesh in `Level` that carries the custom property `phx_piece`, set to the pack’s object name (for example `MOD_Floor_01_O_straight_med`). It becomes an instance. Scale must be 1, with no flips and no stretch.
+2. **A kit piece** is a mesh in `Level` that carries the custom property `phx_piece`, set to the pack’s object name (for example `MOD_Floor_01_O_straight_med`). It becomes a static piece. Scale must be 1, with no flips and no stretch.
 3. **A light** is a point light. Its colour, power and radius are exported. Other light types are skipped with a warning.
 4. **Anything else becomes an entity only if something says so.** The only way to say so is a Component.field custom property.
 5. **Everything unrecognised is skipped with a warning,** so a stray object never breaks an export.
@@ -75,7 +75,7 @@ The only exceptions are not about entities. `phx_piece` says which kit piece a m
 
 1. Open the level `.blend` and make sure the four collections exist.
 2. Bring pieces in with File > Append, choosing the objects from the pack’s `.blend` files.
-3. Duplicate with Alt+D (linked duplicate), so copies share one mesh. That is what keeps the instance count high and the draw cost low.
+3. Duplicate with Alt+D (linked duplicate), so copies share one mesh. That is what keeps the static piece count high and the draw cost low.
 4. Set `phx_piece` on each placed piece. If it is missing, the exporter falls back to the mesh name when it starts with a prefix from `pipeline.toml`, and warns that it guessed.
 5. Keep scale at 1 and use only position and rotation.
 
@@ -139,7 +139,7 @@ OPEN: multi-part props (chest and lid, cart and wheels) arrive as separate nodes
 
 ## Level files
 
-A level exports as two files plus a shared schema. The test hall produced a 48 KB `dungeon_hall.level.json` (402 piece instances of 62 piece kinds, 56 entities) and an 18 KB `dungeon_hall.geo.glb` holding two unique meshes.
+A level exports as two files plus a shared schema. The test hall produced a 48 KB `dungeon_hall.level.json` (402 static pieces of 62 piece kinds, 56 entities) and an 18 KB `dungeon_hall.geo.glb` holding two unique meshes.
 
 | File | Holds | Written by |
 | --- | --- | --- |
@@ -158,12 +158,25 @@ A level exports as two files plus a shared schema. The test hall produced a 48 K
 | `kits` | Kit IDs the level uses, so the cook can check each kit manifest is present. |
 | `geometry` | Name of the unique-geometry glb, or null. |
 | `origin_bounds` | Min and max of piece origins and unique meshes. Not piece extents. |
-| `instances` | Piece name to a list of `[x, y, z, qx, qy, qz, qw]`. |
+| `static_pieces` | Piece name to a list of `{"t": [x, y, z], "q": [x, y, z, w]}`, the same transform shape as entities. |
 | `entities` | Named things with components (below). |
 | `unique_meshes` | Triangle count and `shadow_only` flag for each mesh in the glb. |
 | `content_hash` | SHA-1 of the content; the cook skips unchanged levels. |
 
-**Instances are grouped by piece.** The cook can fill one instance buffer and one BLAS reference per piece without sorting. Pieces have no names here; they are positions only. A piece that a script must find (a door, a lever) is not a plain instance: it becomes an entity with a `StaticMesh` component and a name.
+**Static pieces are grouped by piece.** The cook can fill one buffer and one BLAS reference per piece without sorting. Static pieces have no names here; they are positions only. A piece that a script must find (a door, a lever) is not a plain static piece: it becomes an entity with a `StaticMesh` component and a name. The same piece can therefore appear in either list, depending on whether it was given an identity. At runtime both become entities. Static pieces get no name and a `Static` flag, so the renderer builds the static acceleration structure from them once.
+
+A static piece and an entity share the `t` and `q` fields:
+
+```json
+"static_pieces": {
+  "MOD_Column_01_large": [
+    {"t": [-6.0, -14.0, 0.0], "q": [0, 0, 0, 1]},
+    {"t": [ 6.0, -14.0, 0.0], "q": [0, 0, 0, 1]}
+  ]
+}
+```
+
+`t` is the position in metres. `q` is the rotation as a quaternion in x, y, z, w order. `[0, 0, 0, 1]` means no rotation. A quarter turn around the vertical axis is `[0, 0, 0.70711, 0.70711]`.
 
 **Entities** carry a name, a transform and a map of components:
 
@@ -219,7 +232,7 @@ With a heightfield, the grass samples it under every blade. A `GrassRegion` then
 
 **Rules that apply to all level-owned geometry**
 
-- Each unique mesh costs one BLAS, where each kit piece costs one for all its instances. The hall has 2 unique meshes against 62 piece kinds. Merge small one-off meshes in Blender, and let the exporter's stats line show the count.
+- Each unique mesh costs one BLAS, where each kit piece costs one for all its copies. The hall has 2 unique meshes against 62 piece kinds. Merge small one-off meshes in Blender, and let the exporter's stats line show the count.
 - Textures used by only one level stay in that level's glb. A texture two levels need belongs in a kit.
 - Terrain and unique meshes go into the static BVH like any other geometry. Only shadow-only meshes, such as the roof, are kept out of the raster pass.
 - Terrain counts toward `origin_bounds`, so the level's extent stays correct.
@@ -299,7 +312,7 @@ A relative `--out` resolves next to the saved `.blend`, or next to the script wh
 
 **What was tested** (Blender 5.3, headless):
 
-- The hall exported 402 instances of 62 piece kinds, 56 entities and 2 unique meshes. Light, spawn, grass-region, window and sky-opening entities came out with the expected components and defaults.
+- The hall exported 402 static pieces of 62 piece kinds, 56 entities and 2 unique meshes. Light, spawn, grass-region, window and sky-opening entities came out with the expected components and defaults.
 - A deliberately broken copy (scale -1 on a floor tile, density 5, a misspelt field, an unknown component) reported all four errors, exited 1 and wrote nothing.
 - Giving a piece a `StaticMesh.piece` property and a `Trigger.once` property produced a StaticMesh entity with a Trigger component, and a separate empty with `Trigger.size` produced a Trigger entity. Old-style objects (`phx_marker` only) were skipped with a warning.
 - Kit mode on the props pack wrote 338 pieces in about 5 seconds.
@@ -313,7 +326,7 @@ A relative `--out` resolves next to the saved `.blend`, or next to the script wh
 
 ## Invoking the pipeline: kits versus levels
 
-A `.blend` file does not say what it is. The same exporter handles both, so the build has to be told. Proposal: the command names the type, and a small build manifest lists the inputs so nobody types paths. Only the exporter side is built today (`--mode kit|level`). The Python build script and manifest below are a design, not code.
+A `.blend` file does not say what it is. The same exporter handles both, so the build has to be told. The command names the type, and a small `pipeline.toml` lists the inputs so nobody types paths. The exporter and the build script (`phx_build.py`) are both written. I tested the build script with stand-in programs for Blender and the cook, not the real ones. The cook’s own command line is still a proposal, because the cook does not exist yet.
 
 |  | Kit (a pack) | Level |
 | --- | --- | --- |
@@ -325,33 +338,74 @@ A `.blend` file does not say what it is. The same exporter handles both, so the 
 | Depends on | Nothing | The kit tables of every kit it uses |
 | Changes | Rarely, when a pack updates | Every editing session |
 
-**Commands (proposed)**
+**Commands**
 
-- `phx_build.py kit dungeon_arch` exports and cooks one kit.
-- `phx_build.py level dungeon_hall` exports and cooks one level. It fails early if a kit it needs has not been cooked, and says which.
-- `phx_build.py all` cooks every kit first, then every level. Anything whose hash is unchanged is skipped.
+- `phx_build.py --project Samples/Horde/pipeline.toml kit dungeon_arch` exports and cooks one kit.
+- `phx_build.py --project Samples/Horde/pipeline.toml level dungeon_hall` exports and cooks one level. It builds the kits the level lists first, so a level never runs against a missing or stale kit.
+- `phx_build.py --project Samples/Horde/pipeline.toml all` cooks every kit first, then every level. Anything whose hash is unchanged is skipped.
+- Add `--force` to rebuild what the command touches even if nothing changed. Without `--project`, the script looks for `pipeline.toml` in the current folder.
 
-Under the hood each command runs Blender headless with the matching mode: `blender -b <file.blend> --python phx_export_level.py -- --mode kit --out <dir> --name <name>`. Swap `kit` for `level` for a level.
+Under the hood each command runs Blender headless with the matching mode: `blender -b <file.blend> --python phx_export_level.py -- --mode kit --out <dir> --name <name>`. Swap `kit` for `level` for a level. For a level, the script also adds `--kit <id>=<prefix>` for each listed kit that has a `prefix`, so the kit ids in `level.json` always match the names in `pipeline.toml`.
 
-**Build manifest (proposed)**
+**Build files: pipeline.toml and pipeline.local.toml**
 
-A small `pipeline.toml` next to the sources lists each input once with its type. Example shape:
+Each game has its own `pipeline.toml`, next to its content (for example `Samples/Horde/pipeline.toml`). It is committed and lists each input once with its type. Paths in it are relative to the file, and `${packs}` stands for the folder that holds the purchased packs on the current machine.
 
-- `[kit.dungeon_arch]` with `blend = "source/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"`
-- `[kit.dungeon_props]` with `blend = "source/Fantastic_Dungeon_Pack_Props_BLEND.blend"`
-- `[level.dungeon_hall]` with `blend = "levels/dungeon_hall.blend"` and `kits = ["dungeon_arch", "dungeon_props"]`
+```toml
+# Samples/Horde/pipeline.toml (committed)
+[tools]
+cook = "../../build/Tools/PhxCook/Release/PhxCook.exe"
 
-The `kits` list is what lets the build order the work and know which kit tables a level depends on. It can be cross-checked against the piece names the exporter finds in `level.json`.
+[kit.dungeon_arch]
+blend  = "${packs}/Fantastic_Dungeon_Pack_Architecture_BLEND.blend"
+prefix = "MOD_"
 
-**OPEN: how the type is declared.** Pick one.
+[kit.dungeon_props]
+blend  = "${packs}/Fantastic_Dungeon_Pack_Props_BLEND.blend"
+prefix = "SM_PROP_"
 
-- Manifest, as above. One place to look, and the type cannot be guessed wrong from a file name. Costs one extra file to keep in step.
-- Folder convention: `kits/` and `levels/`. No extra file, but moving a file changes what it is, and the kit list per level has to come from somewhere else.
-- A custom property on the scene, such as `phx_source_type`, read by the exporter. Travels with the `.blend`, but a purchased pack would need editing, which you do not want.
+[level.dungeon_hall]
+blend = "Content/levels/dungeon_hall.blend"
+kits  = ["dungeon_arch", "dungeon_props"]
+```
+
+The second file holds what differs per machine. It is read after the first and its `[tools]` and `[paths]` entries win. It is not committed.
+
+```toml
+# Samples/Horde/pipeline.local.toml (not committed)
+[tools]
+blender = "C:/Program Files/Blender Foundation/Blender 5.0/blender.exe"
+
+[paths]
+packs = "D:/Fab/DungeonPacks"
+```
+
+The `kits` list is what lets the build order the work and know which kit tables a level depends on. A change to a kit rebuilds every level that lists it. The `prefix` is the start of that kit’s piece names, such as `MOD_`. The exporter uses it to recognise a piece and to report which kits a level uses. A kit with no prefix is left out, and its pieces then need the `phx_piece` property.
+
+**Decided: the manifest declares the type.** Whether an input is a kit or a level comes from its section in `pipeline.toml`, not from a folder name or a property inside the `.blend`. A purchased pack never needs editing.
+
+**Machine-specific settings.** The script finds Blender in this order: `[tools] blender` in either file, then the `PHX_BLENDER` environment variable, then `blender` on the PATH. It does not search install folders, because the folder name changes with each Blender version. At start-up it checks that Blender, the cook and the exporter exist, and names the setting to change if one is missing. An undefined `${name}` also stops the build and names the entry that used it.
+
+**What to ignore in git:**
+
+```
+# PHX pipeline
+**/pipeline.local.toml
+**/Cooked/
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# Purchased packs, if you keep them inside the repo (Fab licence)
+**/Content/source/
+```
+
+The level `.blend` files are binary. If they change a lot, consider Git LFS for `Content/levels/*.blend`.
 
 **Guards (proposed, not built)**
 
-- Level mode refuses a file with no entities and no `phx_piece` instances, and kit mode refuses a file that has them. Either mix-up then fails with a plain message instead of exporting something wrong.
+- Level mode refuses a file with no entities and no `phx_piece` static pieces, and kit mode refuses a file that has them. Either mix-up then fails with a plain message instead of exporting something wrong.
 - The exported files record their own type, so the cook can reject a kit file passed as a level.
 
 **The hall generator add-on.** The PHX Level Tools add-on only builds test scenes inside Blender. It is not part of this pipeline. You save the generated scene as a `.blend`, list it as a level in the manifest, and the build treats it like any other level.
@@ -377,12 +431,12 @@ The cook is a C++ executable that reads the exporter's files and writes the engi
 2. Resolve every piece name through the kit tables. An unknown piece is an error that lists all unknown names at once.
 3. Convert axes: positions and rotations from Blender space to engine space, once.
 4. Cook the meshes in the geo `.glb`. A mesh flagged `shadow_only` is tagged so the raster pass skips it and the BVH keeps it.
-5. Write the level file: a header with version and hash, then instance groups (piece asset ID, count, transforms), then the entity table (name hash, transform, component blobs keyed by component ID), then grass polygons.
+5. Write the level file: a header with version and hash, then static piece groups (piece asset ID, count, transforms), then the entity table (name hash, transform, component blobs keyed by component ID), then grass polygons.
 6. Write a dependency list of the kit tables and glbs used, so a changed kit re-cooks every level that uses it.
 
 **At load time**
 
-- Static instances build a TLAS once. Each piece has one BLAS shared by all its instances, so 402 hall instances need 62 BLAS builds.
+- Static pieces load as entities with a transform, a `StaticMesh` component and a `Static` flag, and no name. The static TLAS is built once from them. Each piece has one BLAS shared by all its copies, so 402 hall static pieces need 62 BLAS builds.
 - The shadow-only roof goes into the BVH and not into the raster pass. Sun rays under the roof are blocked and only windows and the courtyard let light in.
 - Entities become engine entities. Each component blob goes through its `Attach_` function. Scripts reach entities by name hash.
 - `GrassRegion` polygons and density feed the mesh-shader grass. `SkyOpening` and `GodRayWindow` feed the lighting and shaft passes.
@@ -390,11 +444,23 @@ The cook is a C++ executable that reads the exporter's files and writes the engi
 **Caching.** A level is re-cooked when its `content_hash`, any kit table it depends on, or the cook's own version changes. A kit is re-cooked when the hash of its `.glb` changes. Exporter output and cooked output both go in `.gitignore`.
 
 ```
-project/
-  source/    purchased packs (not in the repo)
-  scripts/   Blender scripts and the build script
-  export/    exporter output: kit glb + manifest, level json + geo glb
-  cooked/    engine formats, derived and disposable
+phoenix-engine/
+  PhxEngine/            engine library (runtime only)
+  Tools/
+    PhxCook/            the cook executable (CMake target)
+    Pipeline/           phx_build.py
+    Blender/            phx_export_level.py, phx_level_tools/ (the add-on)
+  Samples/Horde/
+    pipeline.toml       committed
+    pipeline.local.toml per machine, not committed
+    Content/levels/     level .blend files
+    Cooked/             not committed
+      exported/kits/    exporter output: kit glb + manifest
+      exported/levels/  exporter output: level json + geo glb
+      kits/             cooked kits, with a .stamp file each
+      levels/           cooked levels, with a .stamp file each
+
+Purchased packs: anywhere on the machine, named by ${packs}
 ```
 
 ### Cooked level: JSON first, binary later
@@ -422,21 +488,21 @@ What the cook has already done by the time the file is written:
   {"kit": "dungeon_props", "hash": "b27d51..."}
  ],
  "counts": {
-  "instance_groups": 62, "instances": 402,
+  "static_piece_groups": 62, "static_pieces": 402,
   "entities": 56, "components": 61,
   "grass_polygons": 2, "unique_meshes": 2
  },
- "instance_groups": [
+ "static_piece_groups": [
   {"piece": "0x3fa91c07d2e45b10",
    "debug_name": "MOD_Column_01_large",
    "transforms": [
-    {"p": [-6.0, 0.0, 14.0], "q": [0, 0, 0, 1]},
-    {"p": [ 6.0, 0.0, 14.0], "q": [0, 0, 0, 1]}
+    {"t": [-6.0, 0.0, 14.0], "q": [0, 0, 0, 1]},
+    {"t": [ 6.0, 0.0, 14.0], "q": [0, 0, 0, 1]}
    ]}
  ],
  "entities": [
   {"name": "Light_01", "name_hash": "0x7c21e9a4",
-   "p": [-3.0, 4.2, -18.4], "q": [0, 0, 0, 1],
+   "t": [-3.0, 4.2, -18.4], "q": [0, 0, 0, 1],
    "components": {
     "PointLight": {"color": [1.0, 0.45, 0.14], "watts": 260.0,
                    "radius": 0.2, "contributes_gi": true, "flicker": true}
@@ -450,7 +516,7 @@ What the cook has already done by the time the file is written:
 }
 ```
 
-**Binary later.** The binary file would hold the same content in the same order: a fixed header with the counts, section offsets and kit hashes, then flat arrays of instance groups, instances (position and quaternion), entities, component references and blobs, grass polygons and an optional string table. Names are dropped from component fields and read by position through the component field tables. A loader written for the JSON can keep the same structs and counts, which is why swapping later is cheap.
+**Binary later.** The binary file would hold the same content in the same order: a fixed header with the counts, section offsets and kit hashes, then flat arrays of static piece groups, static pieces (position and quaternion), entities, component references and blobs, grass polygons and an optional string table. Names are dropped from component fields and read by position through the component field tables. A loader written for the JSON can keep the same structs and counts, which is why swapping later is cheap.
 
 ```cpp
 struct LevelHeader {
@@ -458,11 +524,11 @@ struct LevelHeader {
     u32 format_version;     // refuse to load on mismatch, re-cook instead
     u32 cook_version;
     u8  content_hash[20];
-    u32 instance_group_count, instance_count;
+    u32 static_piece_group_count, static_piece_count;
     u32 entity_count, component_count, component_blob_bytes;
     u32 grass_polygon_count, grass_point_count;
     u32 unique_mesh_count, string_bytes;
-    u32 off_groups, off_instances, off_entities, off_components,
+    u32 off_groups, off_static_pieces, off_entities, off_components,
         off_blobs, off_grass, off_unique_meshes, off_strings;
     u32 kit_dep_count;      // then kit_dep_count x { u32 kit_id; u8 hash[20]; }
 };
@@ -492,8 +558,8 @@ struct LevelHeader {
 
 1. Exporter on the test hall, kit mode on both packs. Done for the hall and the props pack; run kit mode on the architecture pack.
 2. Cook one kit piece (a floor tile) from the glb and draw it in the engine.
-3. Level loader for instances only: read `level.json`, resolve names, draw the floor and walls.
-4. Static BVH from the instances: one BLAS per piece, one TLAS.
+3. Level loader for static pieces only: read level.json, resolve names, draw the floor and walls.
+4. Static BVH from the static pieces: one BLAS per piece, one TLAS.
 5. Entities: `Tag`, `PointLight`, `SpawnPoint`, then attach and read them back in a test.
 6. `GrassRegion` polygons feeding the grass pass.
 7. The shadow-only roof in the BVH, checked against the courtyard and window light.

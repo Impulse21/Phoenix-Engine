@@ -75,6 +75,19 @@
       "problemMatcher": ["$gcc"]
     },
     {
+      "label": "CMake: Build PhxCook",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "${command:cmake.buildDirectory}",
+        "--target",
+        "PhxCook"
+      ],
+      "group": "build",
+      "problemMatcher": ["$gcc"]
+    },
+    {
       "label": "Run JobsSmokeTests x100",
       "type": "shell",
       "dependsOn": "CMake: Build JobsSmokeTests",

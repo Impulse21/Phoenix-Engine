@@ -14,12 +14,12 @@ bool phx::cook::CookLevel(const LevelCookArgs& args)
     if (!ParseLevelFile(args.level_json_path, level))
         return false;
 
-    size_t instance_count = 0;
-    for (const InstanceGroup& group : level.instances)
-        instance_count += group.transforms.size();
+    size_t placement_count = 0;
+    for (const StaticPieceGroup& group : level.static_pieces)
+        placement_count += group.transforms.size();
 
-    PHX_LOG_INFO(Log::Channels::App, "Level '{}': {} instances of {} pieces, {} entities, {} unique meshes",
-        level.name, instance_count, level.instances.size(), level.entities.size(), level.unique_meshes.size());
+    PHX_LOG_INFO(Log::Channels::App, "Level '{}': {} static pieces of {} kinds, {} entities, {} unique meshes",
+        level.name, placement_count, level.static_pieces.size(), level.entities.size(), level.unique_meshes.size());
 
     // TODO: Validate component fields against components.schema.json.
     // TODO: Resolve every piece name through the kit tables, and report all unknown names at once.

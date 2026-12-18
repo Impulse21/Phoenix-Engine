@@ -80,7 +80,9 @@ namespace phx::cook
         float q[4] = { 0.0f, 0.0f, 0.0f, 1.0f };   // x, y, z, w
     };
 
-    struct InstanceGroup
+    // Every placement of one kit piece that has no identity ("static_pieces" in the file),
+    // grouped so the cook can fill one instance buffer per piece.
+    struct StaticPieceGroup
     {
         std::string                 piece;      // resolved through the kit tables later
         std::vector<PieceTransform> transforms;
@@ -101,7 +103,7 @@ namespace phx::cook
         std::string                 geometry;               // geo glb file name, empty if the level has none
         float                       bounds_min[3] = {};     // origin_bounds: piece origins and unique meshes,
         float                       bounds_max[3] = {};     // not piece extents
-        std::vector<InstanceGroup>  instances;
+        std::vector<StaticPieceGroup> static_pieces;
         std::vector<EntityDesc>     entities;
         std::vector<UniqueMeshDesc> unique_meshes;
     };
