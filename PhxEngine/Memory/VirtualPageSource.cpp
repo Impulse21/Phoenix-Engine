@@ -14,7 +14,8 @@ bool phx::VirtualPageSource::Initialize(const Descriptor& desc)
     // Chunks are carved back to back from the base, so a chunk size that's a
     // multiple of the allocation granularity keeps every chunk base aligned
     // for commit (page) and for kMaxAlignment.
-    const usize granularity = platform::VirtualMemory::GetAllocationGranularity();
+    platform::VirtualMemory::VmInfo vm_info = platform::VirtualMemory::GetInfo();
+    const usize granularity = vm_info.granularity;
     m_chunk_size = AlignUp(desc.chunk_size, granularity);
     m_reserved   = AlignUp(desc.reserve_size, m_chunk_size);
 

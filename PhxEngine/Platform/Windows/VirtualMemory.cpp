@@ -5,18 +5,15 @@
 
 namespace phx::platform::VirtualMemory
 {
-    usize GetPageSize()
+    VmInfo GetInfo()
     {
-        SYSTEM_INFO sys_info;
+         sys_info;
         GetSystemInfo(&sys_info);
-        return sys_info.dwPageSize;
-    }
 
-    usize GetAllocationGranularity()
-    {
-        SYSTEM_INFO sys_info;
-        GetSystemInfo(&sys_info);
-        return sys_info.dwAllocationGranularity;
+        return VmInfo{
+            .page_size = sys_info.dwPageSize,
+            .granularity = sys_info.dwAllocationGranularity,
+        };
     }
 
     void* Reserve(usize size)
@@ -32,5 +29,21 @@ namespace phx::platform::VirtualMemory
     void Release(void* ptr, usize size)
     {
         VirtualFree(ptr, size, MEM_RELEASE);
+    }
+
+    bool Protect(void *ptr, size_t size, Access vm_access) 
+    {
+	    DWORD protect = PAGE_NOACCESS, old_protect;
+	    if (vm_access == Access::Read)       
+        { 
+            protect = PAGE_READONLY;  
+        }
+
+	    if (vm_access == Access::Read_Write) 
+        { 
+            protect = PAGE_READWRITE; 
+        }
+
+	    return VirtualProtect(ptr, size, protect, &old_protect) != 0;
     }
 }

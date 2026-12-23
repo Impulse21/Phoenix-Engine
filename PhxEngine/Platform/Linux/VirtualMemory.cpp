@@ -7,14 +7,13 @@
 
 namespace phx::platform::VirtualMemory
 {
-    usize GetPageSize()
+    VmInfo GetInfo()
     {
-        return static_cast<usize>(sysconf(_SC_PAGESIZE));
-    }
-
-    usize GetAllocationGranularity()
-    {
-        return GetPageSize();  // On Linux, allocation granularity is the same as page size
+        const usize page_size = static_cast<usize>(sysconf(_SC_PAGESIZE));
+        return VmInfo{
+            .page_size = page_size,
+            .granularity = page_size,
+        };
     }
 
     void* Reserve(usize size)
@@ -37,5 +36,22 @@ namespace phx::platform::VirtualMemory
     void Release(void* ptr, usize size)
     {
         munmap(ptr, size);
+    }
+
+    bool Protect(void *ptr, size_t size, Access vm_access) 
+    {
+        int prot = PROT_NONE;
+
+        if (vm_access == Access::Read)       
+        { 
+            prot = PROT_READ;
+        }
+
+        if (vm_access == Access::Read_Write) 
+        { 
+            prot = PROT_READ|PROT_WRITE; 
+        }
+
+        return mprotect(ptr, size, prot) == 0;
     }
 }
