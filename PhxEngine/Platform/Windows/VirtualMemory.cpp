@@ -21,6 +21,11 @@ namespace phx::platform::VirtualMemory
         return VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS);
     }
 
+    void* ReserveAt(void* addr, size_t size)
+    {
+	    return VirtualAlloc(addr, size, MEM_RESERVE, PAGE_NOACCESS);   
+    }
+
     bool Commit(void* ptr, usize size)
     {
         return VirtualAlloc(ptr, size, MEM_COMMIT, PAGE_READWRITE) != nullptr;

@@ -21,6 +21,8 @@ namespace phx::platform::VirtualMemory
     [[nodiscard]] VmInfo GetInfo();
 
     [[nodiscard]] void* Reserve(usize size);
+    [[nodiscard]] void*  ReserveAt(void* addr, size_t size);
+
     bool Commit(void* ptr, usize size);
     void Decommit(void* ptr, usize size);
     void Release(void* ptr, usize size = 0);

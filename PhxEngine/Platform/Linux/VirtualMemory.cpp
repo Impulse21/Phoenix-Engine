@@ -28,6 +28,31 @@ namespace phx::platform::VirtualMemory
         return ptr;
     }
 
+    void* ReserveAt(void* addr, size_t size)
+    {
+        int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
+
+        #if defined(MAP_FIXED_NOREPLACE)
+            flags |= MAP_FIXED_NOREPLACE;
+        #endif
+
+        void *p = mmap(addr, size, PROT_NONE, flags, -1, 0);
+
+        if (p == MAP_FAILED) 
+        {
+            return NULL;
+        }
+
+        if (p != addr) 
+        {
+            munmap(p, size);
+            return NULL;
+        }
+        
+        return p;
+    }
+
+
     bool Commit(void* ptr, usize size)
     {
         return mprotect(ptr, size, PROT_READ | PROT_WRITE) == 0;
