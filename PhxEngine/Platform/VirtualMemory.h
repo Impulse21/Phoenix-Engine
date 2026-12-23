@@ -24,7 +24,13 @@ namespace phx::platform::VirtualMemory
     [[nodiscard]] void*  ReserveAt(void* addr, size_t size);
 
     bool Commit(void* ptr, usize size);
+
+    // Returns the physical pages and commit charge to the OS. The range stays
+    // reserved (inaccessible) and can be committed again with Commit.
     void Decommit(void* ptr, usize size);
-    void Release(void* ptr, usize size = 0);
+
+    // ptr must be the base returned by Reserve/ReserveAt and size the full
+    // size that was reserved. Partial release is not supported.
+    void Release(void* ptr, usize size);
     bool Protect(void* ptr, usize size, Access vm_access);
 }

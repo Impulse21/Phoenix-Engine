@@ -7,7 +7,7 @@ namespace phx::platform::VirtualMemory
 {
     VmInfo GetInfo()
     {
-         sys_info;
+        SYSTEM_INFO sys_info;
         GetSystemInfo(&sys_info);
 
         return VmInfo{
@@ -31,9 +31,16 @@ namespace phx::platform::VirtualMemory
         return VirtualAlloc(ptr, size, MEM_COMMIT, PAGE_READWRITE) != nullptr;
     }
 
+    void Decommit(void* ptr, usize size)
+    {
+        VirtualFree(ptr, size, MEM_DECOMMIT);
+    }
+
     void Release(void* ptr, usize size)
     {
-        VirtualFree(ptr, size, MEM_RELEASE);
+        // MEM_RELEASE requires size 0 and frees the whole reservation.
+        (void)size;
+        VirtualFree(ptr, 0, MEM_RELEASE);
     }
 
     bool Protect(void *ptr, size_t size, Access vm_access) 

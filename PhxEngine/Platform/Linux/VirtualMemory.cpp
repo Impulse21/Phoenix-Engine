@@ -19,7 +19,7 @@ namespace phx::platform::VirtualMemory
     void* Reserve(usize size)
     {
 
-        void* ptr = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        void* ptr = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (ptr == MAP_FAILED) 
         {
             return nullptr;
@@ -56,6 +56,13 @@ namespace phx::platform::VirtualMemory
     bool Commit(void* ptr, usize size)
     {
         return mprotect(ptr, size, PROT_READ | PROT_WRITE) == 0;
+    }
+
+    void Decommit(void* ptr, usize size)
+    {
+        // Replace the range with a fresh PROT_NONE mapping. mprotect(PROT_NONE)
+        // alone would keep the pages and the commit charge.
+        mmap(ptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
     }
 
     void Release(void* ptr, usize size)
