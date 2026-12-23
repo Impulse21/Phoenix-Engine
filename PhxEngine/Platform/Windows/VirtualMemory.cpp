@@ -38,7 +38,6 @@ namespace phx::platform::VirtualMemory
 
     void Release(void* ptr, usize size)
     {
-        // MEM_RELEASE requires size 0 and frees the whole reservation.
         (void)size;
         VirtualFree(ptr, 0, MEM_RELEASE);
     }
