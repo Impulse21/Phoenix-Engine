@@ -130,8 +130,12 @@ int main(int argc, char* argv[])
     int exit_code = Exit_BadUsage;
     switch (mode)
     {
-        case CookMode::Kit:     exit_code = RunKit();   break;
-        case CookMode::Level:   exit_code = RunLevel(); break;
+        case CookMode::Kit:     
+            exit_code = RunKit();
+            break;
+        case CookMode::Level:
+            exit_code = RunLevel();
+            break;
     }
 
     CoreSystems::Shutdown();

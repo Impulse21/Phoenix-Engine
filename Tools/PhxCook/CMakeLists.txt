@@ -5,6 +5,7 @@ add_executable(PhxCook
     "JsonRead.cpp"
     "KitManifest.cpp"
     "LevelFile.cpp"
+    "Importers/GltfKitImporter.cpp"
 )
 
 phx_add_app(PhxCook)

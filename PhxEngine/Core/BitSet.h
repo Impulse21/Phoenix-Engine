@@ -13,6 +13,7 @@ namespace phx
         // the tricky part is indicating if we need to free the memory or not. For now just use linear allocator
         // and don't free memory.
         static BitSet Create(LinearAllocator& linear_allocator, u32 num_bits) noexcept;
+        static BitSet Create(u32 num_bits) noexcept;
 
     public:
         BitSet() = default;
@@ -21,6 +22,12 @@ namespace phx
         BitSet& operator=(const BitSet&) = default;
         BitSet& operator=(BitSet&&) = default;
 
+        ~BitSet()
+        {
+            if (m_free_memory && m_words)
+                delete[] m_words;
+        }
+        
         void Set(u32 index, bool value) noexcept
         {
             PHX_ASSERT(index < num_bits);
@@ -38,6 +45,7 @@ namespace phx
         }
 
     private:
+        bool    m_free_memory = false;
         u32     num_bits = 0;
         u64*    m_words = nullptr;
     };
