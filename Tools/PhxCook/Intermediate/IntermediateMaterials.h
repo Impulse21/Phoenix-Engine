@@ -1,17 +1,15 @@
 #pragma once
 
+#include <PhxEngine/Core/PhxDefines.h>
+#include <PhxEngine/Resources/MaterialFileFormat.h>
+
 #include <hlsl++.h>
 
 #include <string>
 
 namespace phx::cook
 {
-    enum class MaterialDomain : uint8_t
-    {
-        Opaque,
-        Masked,
-        Transparent,
-    };
+    using resources::MaterialDomain;
 
     struct IntermediateMaterial
     {

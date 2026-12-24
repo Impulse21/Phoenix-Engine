@@ -3,43 +3,37 @@
 #include <PhxEngine/Core/PhxDefines.h>
 #include <PhxEngine/Core/MemoryBuffer.h>
 #include <PhxEngine/Core/RefCountPtr.h>
+#include <PhxEngine/Core/RelativePtr.h>
 
 #include <PhxEngine/Renderer/Shaders/PhxInterop.h>
 
 #include "Resource.h"
+#include "MaterialFileFormat.h"
 #include "TextureResource.h"
 #include "MeshResource.h"
 
+#include <vector>
+
 namespace phx::resources
 {
-    enum MaterialTextureSlot
-    {
-        Slot_BaseColor,
-        Slot_Normal,
-        Slot_MetallicRoughness,
-        Slot_Occlusion,
-        Slot_Emissive,
-        Slot_Count,
-    };
-
     struct MaterialResource : public Resource
     {
         PHX_DECLARE_RESOURCE(MaterialResource)
 
         struct CpuData
         {
-            renderer::MaterialData data;
+            u32 archetype_name_offset;      // In the strings chunk
+            MaterialDomain domain;
+            u32 double_sided;               // 0 or 1
 
-            u32 archetype_name_offset;
-            u32 texture_path_offsets[Slot_Count];
-            u32 domain;
-            u32 flags;
+            u32 param_count;
+            RelativePtr<MaterialParam> params;
         };
 
         MemoryBuffer cpu_data_buffer;
         TypedView<CpuData> cpu_data;
 
-        RefCountPtr<TextureResource> textures[Slot_Count];
+        std::vector<RefCountPtr<TextureResource>> textures; // Keeps the ones gpu_data refers to alive
         renderer::MaterialData gpu_data;
     };
 

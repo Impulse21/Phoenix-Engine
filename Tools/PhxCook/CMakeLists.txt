@@ -4,6 +4,7 @@ add_executable(PhxCook
     "LevelCook.cpp"
     "JsonRead.cpp"
     "KitManifest.cpp"
+    "MaterialCook.cpp"
     "MeshCook.cpp"
     "MeshOptimizer.cpp"
     "ResourceFileBuilder.cpp"

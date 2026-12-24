@@ -1,5 +1,6 @@
 #include "KitCook.h"
 #include "KitManifest.h"
+#include "MaterialCook.h"
 #include "MeshCook.h"
 #include "MeshOptimizer.h"
 #include "TextureCook.h"
@@ -173,6 +174,21 @@ namespace
         return !failed;
     }
 
+    bool CookKitMaterials(const IntermediateKit& kit, const std::string& kit_name, const char* out_dir)
+    {
+        bool ok = true;
+        for (const IntermediateMaterial& material : kit.materials)
+        {
+            const Result<MemoryBuffer> file = CookMaterial(material, kit, kit_name);
+            if (file.HasError() ||
+                !WriteOsFile(ToOutputPath(out_dir, resources::CookedMaterialPath(kit_name, material.name)), file.GetValue()))
+            {
+                ok = false;
+            }
+        }
+        return ok;
+    }
+
     void LogMeshletStats(const IntermediateKit& kit)
     {
         size_t vertices = 0, triangles = 0, meshlets = 0;
@@ -223,8 +239,11 @@ bool phx::cook::CookKit(const KitCookArgs& args)
     }
 
     IntermediateKit& kit = result.GetValue();
-    if (!IsValidFileName(kit_manifest.name) || !CheckFileNames(kit.meshes) || !CheckFileNames(kit.textures))
+    if (!IsValidFileName(kit_manifest.name) ||
+        !CheckFileNames(kit.meshes) || !CheckFileNames(kit.textures) || !CheckFileNames(kit.materials))
+    {
         return false;
+    }
 
     if (!CookKitMeshes(kit, kit_manifest.name, profile->meshlets, args.out_dir))
         return false;
@@ -236,9 +255,13 @@ bool phx::cook::CookKit(const KitCookArgs& args)
 
     PHX_LOG_INFO(Log::Channels::App, "Cooked {0} textures", kit.textures.size());
 
-    // TODO: Cook one material asset per distinct material.
+    if (!CookKitMaterials(kit, kit_manifest.name, args.out_dir))
+        return false;
+
+    PHX_LOG_INFO(Log::Channels::App, "Cooked {0} materials", kit.materials.size());
+
     // TODO: Write the kit table (piece name -> asset ID).
 
-    PHX_LOG_ERROR(Log::Channels::App, "Material and kit table cooking are not implemented yet");
+    PHX_LOG_ERROR(Log::Channels::App, "Kit table cooking is not implemented yet");
     return false;
 }
