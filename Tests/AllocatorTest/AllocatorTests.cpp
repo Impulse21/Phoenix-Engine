@@ -4,7 +4,7 @@
 // Framework-free smoke tests for the allocator cores (BumpCore, SlotCore,
 // VirtualHeapCore), the allocators built on them that don't need a GPU
 // device (GpuBumpAllocator over a fake range), and the CPU memory system
-// (VirtualPageSource, FrameArena, Frame/Scratch LinearAllocators, and the
+// (VirtualChunkPool, FrameArena, Frame/Scratch LinearAllocators, and the
 // Memory:: thread-local API driven from Jobs workers).
 // Returns 0 on success, 1 if any CHECK failed.
 //
@@ -18,7 +18,7 @@
 #include <PhxEngine/Memory/SlotCore.h>
 #include <PhxEngine/Memory/LinearAllocator.h>
 #include <PhxEngine/Memory/MemoryHelpers.h>
-#include <PhxEngine/Memory/VirtualPageSource.h>
+#include <PhxEngine/Memory/VirtualChunkPool.h>
 #include <PhxEngine/Memory/FrameArena.h>
 #include <PhxEngine/RHI/GpuMemory/BumpAllocator.h>
 #include <PhxEngine/RHI/GpuMemory/VirtualHeapCore.h>
@@ -264,13 +264,13 @@ namespace
         alloc.Shutdown();
     }
 
-    // -- VirtualPageSource ---
+    // -- VirtualChunkPool ---
 
     constexpr usize kTestChunk = 64_KB;
 
-    void TestPageSourceRecyclesChunks()
+    void TestChunkPoolRecyclesChunks()
     {
-        VirtualPageSource source;
+        VirtualChunkPool source;
         CHECK(source.Initialize({ .reserve_size = 64_MB, .chunk_size = kTestChunk }));
         const usize chunk = source.ChunkSize();
         CHECK(chunk >= kTestChunk);
@@ -300,7 +300,7 @@ namespace
 
     void TestFrameAllocatorNewFrameStartsFresh()
     {
-        VirtualPageSource source;
+        VirtualChunkPool source;
         CHECK(source.Initialize({ .reserve_size = 64_MB, .chunk_size = kTestChunk }));
         FrameArena arena;
         arena.Initialize(source);
@@ -327,7 +327,7 @@ namespace
 
     void TestFrameArenaSteadyStateAcrossFrames()
     {
-        VirtualPageSource source;
+        VirtualChunkPool source;
         CHECK(source.Initialize({ .reserve_size = 256_MB, .chunk_size = kTestChunk }));
         FrameArena arena;
         arena.Initialize(source);
@@ -370,7 +370,7 @@ namespace
         // that no two threads ever share memory.
         constexpr u32 kThreads = 4, kFrames = 200, kAllocsPerFrame = 300;
 
-        VirtualPageSource source;
+        VirtualChunkPool source;
         CHECK(source.Initialize({ .reserve_size = 256_MB, .chunk_size = kTestChunk }));
         FrameArena arena;
         arena.Initialize(source);
@@ -429,11 +429,11 @@ namespace
         source.Shutdown();
     }
 
-    // -- Page-source-backed LinearAllocator (scratch) ---
+    // -- Chunk-pool-backed LinearAllocator (scratch) ---
 
     void TestScratchRewindAcrossChunksReusesSpares()
     {
-        VirtualPageSource source;
+        VirtualChunkPool source;
         CHECK(source.Initialize({ .reserve_size = 64_MB, .chunk_size = kTestChunk }));
 
         LinearAllocator scratch;
@@ -465,7 +465,7 @@ namespace
 
     void TestScratchScopesNest()
     {
-        VirtualPageSource source;
+        VirtualChunkPool source;
         CHECK(source.Initialize({ .reserve_size = 64_MB, .chunk_size = kTestChunk }));
 
         ScratchAllocator scratch;
@@ -557,7 +557,7 @@ int main()
     Run("VirtualHeapMove",                   TestVirtualHeapMove);
     Run("VirtualHeapShutdownWithLiveAllocs", TestVirtualHeapShutdownWithLiveAllocations);
     Run("LinearAllocatorConstructsAndAligns", TestLinearAllocatorConstructsAndAligns);
-    Run("PageSourceRecyclesChunks",          TestPageSourceRecyclesChunks);
+    Run("ChunkPoolRecyclesChunks",          TestChunkPoolRecyclesChunks);
     Run("FrameAllocatorNewFrameStartsFresh", TestFrameAllocatorNewFrameStartsFresh);
     Run("FrameArenaSteadyStateAcrossFrames", TestFrameArenaSteadyStateAcrossFrames);
     Run("FrameAllocatorsAcrossThreads",      TestFrameAllocatorsAcrossPersistentThreads);

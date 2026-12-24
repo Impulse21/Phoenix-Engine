@@ -82,7 +82,7 @@ target_sources(PhxEngine PRIVATE
 
     "PhxEngine/Memory/Memory.cpp"
     "PhxEngine/Memory/LinearAllocator.cpp"
-    "PhxEngine/Memory/VirtualPageSource.cpp"
+    "PhxEngine/Memory/VirtualChunkPool.cpp"
     "PhxEngine/Memory/FrameArena.cpp"
 
     "PhxEngine/Renderer/RenderGraph.cpp"

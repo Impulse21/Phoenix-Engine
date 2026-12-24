@@ -6,7 +6,7 @@
 
 namespace phx
 {
-    // Header at the start of every chunk handed out by VirtualPageSource.
+    // Header at the start of every chunk handed out by VirtualChunkPool.
     // `next` is an intrusive link: a chunk is in exactly one list at a time
     // (the source's free list, a FrameArena generation list, or a
     // LinearAllocator's chunk chain), so no side allocations are needed.
@@ -21,7 +21,7 @@ namespace phx
     inline constexpr usize kChunkHeaderSize = 64;
     static_assert(sizeof(MemoryChunk) <= kChunkHeaderSize);
 
-    // The global virtual-memory page source.
+    // The global virtual-memory chunk pool.
     //
     // Reserves one large address range up front and hands it out in chunks.
     // Every chunk is a multiple of the chunk size; a request larger than one
@@ -31,7 +31,7 @@ namespace phx
     //
     // Thread-safe. Acquire/Release take a mutex, which is fine: they're
     // the cold path (roughly once per chunk_size bytes allocated).
-    class VirtualPageSource
+    class VirtualChunkPool
     {
     public:
         struct Descriptor
@@ -41,10 +41,10 @@ namespace phx
         };
 
     public:
-        PHX_NO_COPY_NO_MOVE(VirtualPageSource);
+        PHX_NO_COPY_NO_MOVE(VirtualChunkPool);
 
-        VirtualPageSource() = default;
-        ~VirtualPageSource() { Shutdown(); }
+        VirtualChunkPool() = default;
+        ~VirtualChunkPool() { Shutdown(); }
 
     public:
         bool Initialize(const Descriptor& desc);

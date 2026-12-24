@@ -3,7 +3,7 @@
 #include <PhxEngine/Core/Span.h>
 #include <PhxEngine/Memory/BumpCore.h>
 #include <PhxEngine/Memory/FrameArena.h>
-#include <PhxEngine/Memory/VirtualPageSource.h>
+#include <PhxEngine/Memory/VirtualChunkPool.h>
 
 #include <cstddef>
 #include <new>
@@ -20,7 +20,7 @@ namespace phx
     //
     // What happens when the cursor runs out depends on the backing:
     //   - Fixed block:   never grows; overflow is fatal.
-    //   - Page source:   acquires another chunk and owns it. Rewind/Reset keep
+    //   - Chunk pool:    acquires another chunk and owns it. Rewind/Reset keep
     //                    chunks as spares for reuse; Shutdown returns them.
     //                    (ScratchAllocator)
     //   - Frame arena:   acquires a chunk filed under the current frame; the
@@ -51,10 +51,10 @@ namespace phx
 
     public:
         void Initialize(void* block, usize block_size);
-        void Initialize(VirtualPageSource& source);
+        void Initialize(VirtualChunkPool& source);
         void Initialize(FrameArena& arena);
 
-        // Returns owned chunks (page-source backing) and detaches.
+        // Returns owned chunks (chunk-pool backing) and detaches.
         void Shutdown();
 
         [[nodiscard]] bool IsInitialized() const { return m_backing != Backing::None; }
@@ -106,14 +106,14 @@ namespace phx
             return SpanMutable<T>(ptr, count);
         }
 
-        // Fixed-block and page-source backings only: frame memory is
+        // Fixed-block and chunk-pool backings only: frame memory is
         // reclaimed by the FrameArena, not rewound.
         [[nodiscard]] Mark GetMark() const;
         void Rewind(Mark mark);
         void Reset();
 
     private:
-        enum class Backing : u8 { None, FixedBlock, PageSource, FrameArena };
+        enum class Backing : u8 { None, FixedBlock, ChunkPool, FrameArena };
 
         void* AllocSlow(usize size, usize alignment);
         void  SetCursor(MemoryChunk* chunk, u64 used);
@@ -133,10 +133,10 @@ namespace phx
         u64         m_generation  = ~u64(0);   // generation of the current frame chunk
 
         // -- Backing (cold) ---
-        Backing            m_backing = Backing::None;
-        MemoryChunk*       m_chunk   = nullptr;   // current chunk (null for fixed block)
-        MemoryChunk*       m_first   = nullptr;   // page source: head of the owned chain
-        VirtualPageSource* m_source  = nullptr;
+        Backing           m_backing = Backing::None;
+        MemoryChunk*      m_chunk   = nullptr;   // current chunk (null for fixed block)
+        MemoryChunk*      m_first   = nullptr;   // chunk pool: head of the owned chain
+        VirtualChunkPool* m_source  = nullptr;
 
 #if defined(PHX_DEBUG)
         std::thread::id m_owner;

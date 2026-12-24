@@ -1,13 +1,13 @@
 #pragma once
 
-#include <PhxEngine/Memory/VirtualPageSource.h>
+#include <PhxEngine/Memory/VirtualChunkPool.h>
 
 #include <atomic>
 #include <mutex>
 
 namespace phx
 {
-    // The per-frame arena: tracks which page-source chunks belong to which
+    // The per-frame arena: tracks which pooled chunks belong to which
     // frame ("generation") and releases them all at the frame boundary.
     //
     // Per-thread FrameAllocators bump through chunks acquired here; the
@@ -35,7 +35,7 @@ namespace phx
         ~FrameArena() { Shutdown(); }
 
     public:
-        void Initialize(VirtualPageSource& source);
+        void Initialize(VirtualChunkPool& source);
 
         // Releases every generation's chunks back to the source.
         void Shutdown();
@@ -58,8 +58,8 @@ namespace phx
         [[nodiscard]] bool IsInitialized() const { return m_source != nullptr; }
 
     private:
-        VirtualPageSource* m_source = nullptr;
-        std::atomic<u64>   m_generation{ 0 };
+        VirtualChunkPool* m_source = nullptr;
+        std::atomic<u64>  m_generation{ 0 };
 
         // m_live[g % kFrameLatency] heads generation g's intrusive chunk list.
         MemoryChunk* m_live[kFrameLatency] = {};

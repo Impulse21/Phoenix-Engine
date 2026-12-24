@@ -14,10 +14,10 @@ namespace phx
         m_core.Initialize(block_size);
     }
 
-    void LinearAllocator::Initialize(VirtualPageSource& source)
+    void LinearAllocator::Initialize(VirtualChunkPool& source)
     {
         PHX_ASSERT(m_backing == Backing::None && "LinearAllocator initialized twice");
-        m_backing = Backing::PageSource;
+        m_backing = Backing::ChunkPool;
         m_source  = &source;
         m_core.Initialize(0);   // first Alloc acquires a chunk
     }
@@ -32,7 +32,7 @@ namespace phx
 
     void LinearAllocator::Shutdown()
     {
-        if (m_backing == Backing::PageSource && m_source != nullptr)
+        if (m_backing == Backing::ChunkPool && m_source != nullptr)
             m_source->ReleaseChunkList(m_first);
 
         // Frame chunks belong to the FrameArena; fixed blocks to the caller.
@@ -86,7 +86,7 @@ namespace phx
                 std::abort();
             }
 
-            case Backing::PageSource:
+            case Backing::ChunkPool:
             {
                 // Reuse the spare chunk after the cursor (left by Rewind/Reset)
                 // if it's big enough; otherwise splice a new one in before it.
@@ -132,13 +132,13 @@ namespace phx
 
     LinearAllocator::Mark LinearAllocator::GetMark() const
     {
-        PHX_ASSERT(m_backing == Backing::FixedBlock || m_backing == Backing::PageSource);
+        PHX_ASSERT(m_backing == Backing::FixedBlock || m_backing == Backing::ChunkPool);
         return { .chunk = m_chunk, .offset = m_core.GetMark() };
     }
 
     void LinearAllocator::Rewind(Mark mark)
     {
-        PHX_ASSERT(m_backing == Backing::FixedBlock || m_backing == Backing::PageSource);
+        PHX_ASSERT(m_backing == Backing::FixedBlock || m_backing == Backing::ChunkPool);
 
         if (mark.chunk == m_chunk)
         {
@@ -175,7 +175,7 @@ namespace phx
         switch (m_backing)
         {
             case Backing::FixedBlock: m_core.Reset(); break;
-            case Backing::PageSource: Rewind({}); break;
+            case Backing::ChunkPool: Rewind({}); break;
             default:
                 PHX_ASSERT(false && "Reset: frame memory is reclaimed by the FrameArena");
                 break;

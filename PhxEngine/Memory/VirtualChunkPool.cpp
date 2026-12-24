@@ -1,4 +1,4 @@
-#include "VirtualPageSource.h"
+#include "VirtualChunkPool.h"
 
 #include <PhxEngine/Core/Log.h>
 #include <PhxEngine/Platform/VirtualMemory.h>
@@ -7,9 +7,9 @@
 
 using namespace phx;
 
-bool phx::VirtualPageSource::Initialize(const Descriptor& desc)
+bool phx::VirtualChunkPool::Initialize(const Descriptor& desc)
 {
-    PHX_ASSERT(m_base == nullptr && "VirtualPageSource initialized twice");
+    PHX_ASSERT(m_base == nullptr && "VirtualChunkPool initialized twice");
 
     // Chunks are carved back to back from the base, so a chunk size that's a
     // multiple of the allocation granularity keeps every chunk base aligned
@@ -34,7 +34,7 @@ bool phx::VirtualPageSource::Initialize(const Descriptor& desc)
     return true;
 }
 
-void phx::VirtualPageSource::Shutdown()
+void phx::VirtualChunkPool::Shutdown()
 {
     std::scoped_lock lock(m_mutex);
     if (m_base == nullptr)
@@ -50,14 +50,14 @@ void phx::VirtualPageSource::Shutdown()
     m_free_spans  = nullptr;
 }
 
-MemoryChunk* phx::VirtualPageSource::AcquireChunk(usize min_usable_bytes)
+MemoryChunk* phx::VirtualChunkPool::AcquireChunk(usize min_usable_bytes)
 {
     const usize needed = AlignUp(min_usable_bytes + kChunkHeaderSize, m_chunk_size);
 
     u8* fresh = nullptr;
     {
         std::scoped_lock lock(m_mutex);
-        PHX_ASSERT(m_base != nullptr && "VirtualPageSource used before Initialize / after Shutdown");
+        PHX_ASSERT(m_base != nullptr && "VirtualChunkPool used before Initialize / after Shutdown");
 
         // Recycle first.
         if (needed == m_chunk_size && m_free_chunks != nullptr)
@@ -87,7 +87,7 @@ MemoryChunk* phx::VirtualPageSource::AcquireChunk(usize min_usable_bytes)
         if (needed > m_reserved - m_carved)
         {
             PHX_LOG_ERROR(Log::Channels::Memory,
-                "VirtualPageSource exhausted: requested {0} bytes, {1}/{2} bytes carved",
+                "VirtualChunkPool exhausted: requested {0} bytes, {1}/{2} bytes carved",
                 needed, m_carved, m_reserved);
             PHX_ASSERT(false);
             std::abort();
@@ -100,7 +100,7 @@ MemoryChunk* phx::VirtualPageSource::AcquireChunk(usize min_usable_bytes)
 
     if (!platform::VirtualMemory::Commit(fresh, needed))
     {
-        PHX_LOG_ERROR(Log::Channels::Memory, "VirtualPageSource failed to commit {0} bytes", needed);
+        PHX_LOG_ERROR(Log::Channels::Memory, "VirtualChunkPool failed to commit {0} bytes", needed);
         PHX_ASSERT(false);
         std::abort();
     }
@@ -110,7 +110,7 @@ MemoryChunk* phx::VirtualPageSource::AcquireChunk(usize min_usable_bytes)
     return chunk;
 }
 
-void phx::VirtualPageSource::ReleaseChunk(MemoryChunk* chunk)
+void phx::VirtualChunkPool::ReleaseChunk(MemoryChunk* chunk)
 {
     if (chunk == nullptr)
         return;
@@ -125,7 +125,7 @@ void phx::VirtualPageSource::ReleaseChunk(MemoryChunk* chunk)
     ReleaseLocked(chunk);
 }
 
-void phx::VirtualPageSource::ReleaseChunkList(MemoryChunk* head)
+void phx::VirtualChunkPool::ReleaseChunkList(MemoryChunk* head)
 {
     std::scoped_lock lock(m_mutex);
     if (m_base == nullptr)
@@ -139,10 +139,10 @@ void phx::VirtualPageSource::ReleaseChunkList(MemoryChunk* head)
     }
 }
 
-void phx::VirtualPageSource::ReleaseLocked(MemoryChunk* chunk)
+void phx::VirtualChunkPool::ReleaseLocked(MemoryChunk* chunk)
 {
     PHX_ASSERT(reinterpret_cast<u8*>(chunk) >= m_base && reinterpret_cast<u8*>(chunk) < m_base + m_carved
-        && "Chunk does not belong to this VirtualPageSource");
+        && "Chunk does not belong to this VirtualChunkPool");
 
     MemoryChunk*& list = (chunk->size == m_chunk_size) ? m_free_chunks : m_free_spans;
     chunk->next = list;

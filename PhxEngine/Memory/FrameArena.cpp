@@ -2,7 +2,7 @@
 
 using namespace phx;
 
-void phx::FrameArena::Initialize(VirtualPageSource& source)
+void phx::FrameArena::Initialize(VirtualChunkPool& source)
 {
     PHX_ASSERT(m_source == nullptr && "FrameArena initialized twice");
     PHX_ASSERT(source.IsInitialized());

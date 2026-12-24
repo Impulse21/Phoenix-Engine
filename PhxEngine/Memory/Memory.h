@@ -1,6 +1,6 @@
 #pragma once
 
-#include <PhxEngine/Memory/VirtualPageSource.h>
+#include <PhxEngine/Memory/VirtualChunkPool.h>
 #include <PhxEngine/Memory/FrameArena.h>
 #include <PhxEngine/Memory/FrameAllocator.h>
 #include <PhxEngine/Memory/ScratchAllocator.h>
@@ -28,6 +28,6 @@ namespace phx
         [[nodiscard]] ScratchAllocator& GetScratchAlloc();
 
         // Global source; exposed for stats/diagnostics.
-        [[nodiscard]] VirtualPageSource& GetPageSource();
+        [[nodiscard]] VirtualChunkPool& GetChunkPool();
     } // namespace Memory
 }
