@@ -4,6 +4,7 @@
 #include <PhxEngine/Core/Log.h>
 #include <PhxEngine/Core/Span.h>
 #include <PhxEngine/Platform/IO.h>
+#include <PhxEngine/Resources/ResourceFileFormat.h>
 
 #include <cgltf.h>
 #include <stb_image.h>
@@ -542,6 +543,7 @@ Result<IntermediateKit> phx::cook::GltfKitImporter::Import(const KitManifest& ki
     }
 
     IntermediateKit kit;
+    kit.source_hash = resources::HashBytes(m_source.Data(), m_source.Size());
 
     // -- Import materials. Serial, because this also collects the images in use ---
     bool materials_ok = true;

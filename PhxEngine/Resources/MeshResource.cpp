@@ -54,10 +54,10 @@ RefCountPtr<MeshResource> phx::resources::CreateMeshResource(MemoryBuffer&& file
     const auto* chunks = reinterpret_cast<const ChunkEntry*>(file_bytes.Data() + chunk_table_offset);
 
     const ChunkEntry* cpu_chunk = FindChunk(chunks, header->chunk_count, kMeshChunkType_Cpu);
-    const ChunkEntry* gpu_chunk = FindChunk(chunks, header->chunk_count, kMeshChunkType_Gpu);
+    const ChunkEntry* gpu_chunk = FindChunk(chunks, header->chunk_count, kMeshChunkType_Geometry);
     if (!cpu_chunk || !gpu_chunk)
     {
-        PHX_LOG_ERROR(k_log, "Mesh file is missing its CPU or GPU chunk");
+        PHX_LOG_ERROR(k_log, "Mesh file is missing its CPU or geometry chunk");
         return nullptr;
     }
 

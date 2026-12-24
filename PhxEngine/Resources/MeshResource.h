@@ -17,13 +17,19 @@ namespace phx::resources
 
         struct CpuData
         {
+            // One per material. Byte offsets are into the geometry chunk.
             struct DrawInfo
             {
-                u32 index_count;
+                u32 index_count;                // u32 indices
                 u32 index_byte_offset;
-                u32 stream_header_byte_offset;
-                u32 material_name_offset;
+                u32 stream_header_byte_offset;  // renderer::VertexStreamsHeader
+                u32 material_dependency;        // Index into the dependencies chunk, or kInvalidDependency
             };
+
+            // Mesh space, over all draws.
+            float bounding_sphere[4];           // Centre, radius
+            float bounds_min[3];
+            float bounds_max[3];
 
             RelativePtr<DrawInfo> draw_info;
             u32 draw_info_count;

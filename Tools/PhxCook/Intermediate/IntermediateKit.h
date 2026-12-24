@@ -10,6 +10,8 @@ namespace phx::cook
 {
     struct IntermediateKit
     {
+        u64 source_hash = 0; // Hash of the glb
+
         std::vector<IntermediateMesh> meshes;
         std::vector<IntermediateTexture> textures;
         std::vector<IntermediateMaterial> materials;

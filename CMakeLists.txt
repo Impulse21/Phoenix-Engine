@@ -43,17 +43,12 @@ target_compile_definitions(PhxEngine PUBLIC
     $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:PHX_PROFILING_ENABLED>
 )
 
-# PRIVATE — cgltf is a parse-only intermediate representation, not the
-# engine's own mesh/scene format; consumers should go through whatever
-# PhxEngine-owned loader eventually wraps it, not cgltf's types directly.
+# PRIVATE — the engine only loads cooked files. cgltf and stb are linked here
+# to compile their function bodies once (cgltf_impl.cpp, stb_impl.cpp), which
+# Tools/PhxCook then uses.
 target_link_libraries(PhxEngine PRIVATE cgltf::cgltf)
 
-# PRIVATE — all three are cooker/importer implementation details (image
-# decode+resize, BC7/BC5/BC4 compression, mesh optimization), not something
-# app code should ever call directly.
 target_link_libraries(PhxEngine PRIVATE stb::stb)
-target_link_libraries(PhxEngine PRIVATE bc7enc::bc7enc)
-target_link_libraries(PhxEngine PRIVATE meshoptimizer)
 
 target_compile_definitions(PhxEngine PRIVATE
     PHX_ENGINE_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/PhxEngine/Renderer/Shaders"
@@ -95,17 +90,11 @@ target_sources(PhxEngine PRIVATE
 
     "PhxEngine/ECS/World.cpp"
 
-    "PhxEngine/Resources/AssetImporters/GltfImporter.cpp"
-    "PhxEngine/Resources/AssetImporters/ImageImporter.cpp"
     "PhxEngine/Resources/CookedPathBuilder.cpp"
     "PhxEngine/Resources/ResourceCache.cpp"
-    "PhxEngine/Resources/MeshOptimizer.cpp"
     "PhxEngine/Resources/MeshResource.cpp"
     "PhxEngine/Resources/TextureResource.cpp"
     "PhxEngine/Resources/MaterialResource.cpp"
-    "PhxEngine/Resources/Compiler/MeshCompiler.cpp"
-    "PhxEngine/Resources/Compiler/TextureCompiler.cpp"
-    "PhxEngine/Resources/Compiler/MaterialCompiler.cpp"
 )
 
 # -- Platform ---

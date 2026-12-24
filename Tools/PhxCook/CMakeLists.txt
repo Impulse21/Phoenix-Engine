@@ -4,7 +4,10 @@ add_executable(PhxCook
     "LevelCook.cpp"
     "JsonRead.cpp"
     "KitManifest.cpp"
+    "MeshCook.cpp"
     "MeshOptimizer.cpp"
+    "ResourceFileBuilder.cpp"
+    "TextureCook.cpp"
     "LevelFile.cpp"
     "Importers/GltfKitImporter.cpp"
 )
@@ -24,13 +27,14 @@ target_include_directories(PhxCook PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 # stb: same as cgltf, compiled once in PhxEngine/Core/stb_impl.cpp. Do not define
 # STB_IMAGE_IMPLEMENTATION here.
 #
-# meshoptimizer: a normal static library, so nothing to watch out for.
+# bc7enc, meshoptimizer: normal static libraries, so nothing to watch out for.
 #
 # nlohmann/json: header-only. Include it only from the parser .cpp files (via
 # JsonRead.h), never from a header, to keep its compile cost contained.
 target_link_libraries(PhxCook PRIVATE
     cgltf::cgltf
     stb::stb
+    bc7enc::bc7enc
     meshoptimizer
     nlohmann_json::nlohmann_json
 )

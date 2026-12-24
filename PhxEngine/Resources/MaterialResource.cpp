@@ -1,6 +1,5 @@
 #include "MaterialResource.h"
 #include "MaterialFileFormat.h"
-#include "CookedPathBuilder.h"
 
 #include <PhxEngine/Core/Log.h>
 #include <PhxEngine/VFS/VFS.h>
@@ -110,15 +109,14 @@ RefCountPtr<MaterialResource> phx::resources::LoadMaterialResource(const char* v
 
 RefCountPtr<MaterialResource> phx::resources::LoadMaterialForDrawInfo(const MeshResource& mesh, const MeshResource::CpuData::DrawInfo& draw_info)
 {
-    if (draw_info.material_name_offset == 0)
+    if (draw_info.material_dependency == kInvalidDependency)
         return nullptr;
 
-    const auto* mesh_header = reinterpret_cast<const ResourceFileHeader*>(mesh.cpu_data_buffer.Data());
-    const char* source_path   = GetString(mesh_header, mesh.cpu_data_buffer.Data(), mesh_header->source_path_offset);
-    const char* material_name = GetString(mesh_header, mesh.cpu_data_buffer.Data(), draw_info.material_name_offset);
-
-    if (*source_path == '\0' || *material_name == '\0')
+    const byte* file_base   = mesh.cpu_data_buffer.Data();
+    const auto* mesh_header = reinterpret_cast<const ResourceFileHeader*>(file_base);
+    const char* path        = GetDependencyPath(mesh_header, file_base, draw_info.material_dependency);
+    if (*path == '\0')
         return nullptr;
 
-    return LoadMaterialResource(CookedMaterialPath(source_path, material_name).c_str());
+    return LoadMaterialResource(path);
 }

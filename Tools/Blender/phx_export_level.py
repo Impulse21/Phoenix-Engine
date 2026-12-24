@@ -28,6 +28,7 @@ The level file stays in Blender space (Z up, 1 unit = 1 m). The cook converts ax
 Errors stop the export (nothing half-written is left behind); warnings are listed at the end.
 """
 
+import contextlib
 import hashlib
 import json
 import math
@@ -426,15 +427,103 @@ def export_level():
     return doc, out
 
 
+# =============================================================================
+# MATERIALS
+# Purchased packs use node setups glTF cannot express. Rewrite them, for the
+# length of the export only, into ones that Blender's glTF exporter understands.
+# =============================================================================
+def active_surface(mat):
+    """The material's output node and the node plugged into its Surface, either may be None."""
+    out = next((n for n in mat.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+    links = out.inputs["Surface"].links if out else ()
+    return out, links[0].from_node if links else None
+
+
+def input_node(socket):
+    return socket.links[0].from_node if socket.is_linked else None
+
+
+def rewrite_cutout(mat, out, mix, undo):
+    """Mix(Transparent, Principled) by alpha -> Principled with its Alpha plugged in. Returns the Principled node, or None."""
+    tree = mat.node_tree
+    factor, first, second = mix.inputs[0], input_node(mix.inputs[1]), input_node(mix.inputs[2])
+    if not (factor.is_linked and first and second and first.type == "BSDF_TRANSPARENT" and second.type == "BSDF_PRINCIPLED"):
+        return None
+    alpha = second.inputs["Alpha"]
+    if alpha.is_linked:
+        return None
+
+    source = factor.links[0].from_socket
+    added = None
+    thresholded = source.node.type == "MATH" and source.node.operation == "GREATER_THAN"
+    if mat.surface_render_method == "DITHERED" and not thresholded:
+        # Dithered draws in the opaque pass, so export it as a cut-out (MASK), not as blended.
+        added = tree.nodes.new("ShaderNodeMath")
+        added.operation = "GREATER_THAN"
+        added.inputs[1].default_value = 0.5
+        tree.links.new(source, added.inputs[0])
+        source = added.outputs[0]
+
+    old_surface = out.inputs["Surface"].links[0].from_socket
+    tree.links.new(source, alpha)
+    tree.links.new(second.outputs[0], out.inputs["Surface"])
+
+    def restore():
+        tree.links.new(old_surface, out.inputs["Surface"])
+        tree.links.remove(alpha.links[0])
+        if added:
+            tree.nodes.remove(added)
+    undo.append(restore)
+    return second
+
+
+def rewrite_matte(principled, undo):
+    """Specular 0 means no reflections, so roughness has no effect in Blender and is often left at 0.
+    The engine has no specular value and would show that as a mirror. Roughness 1 is the closest match."""
+    specular, roughness = principled.inputs["Specular IOR Level"], principled.inputs["Roughness"]
+    metallic = principled.inputs["Metallic"]
+    if any(i.is_linked for i in (specular, roughness, metallic)):
+        return
+    if specular.default_value > 0.0 or metallic.default_value > 0.0 or roughness.default_value == 1.0:
+        return
+
+    old = roughness.default_value
+    roughness.default_value = 1.0
+
+    def restore():
+        roughness.default_value = old
+    undo.append(restore)
+
+
+@contextlib.contextmanager
+def gltf_friendly_materials(objs):
+    materials = {m for o in objs for m in o.data.materials if m and m.node_tree}
+    undo = []
+    try:
+        for mat in sorted(materials, key=lambda m: m.name):
+            out, surface = active_surface(mat)
+            if surface and surface.type == "MIX_SHADER":
+                surface = rewrite_cutout(mat, out, surface, undo) or surface
+            if surface and surface.type == "BSDF_PRINCIPLED":
+                rewrite_matte(surface, undo)
+            else:
+                warn(mat, "material is not a Principled BSDF or an alpha cut-out of one; check how it looks in the engine")
+        yield
+    finally:
+        for restore in reversed(undo):
+            restore()
+
+
 def export_glb(path, objs, apply_modifiers):
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
     for o in objs:
         o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
-    bpy.ops.export_scene.gltf(
-        filepath=path, export_format="GLB", use_selection=True, export_extras=True, export_yup=True,
-        export_apply=apply_modifiers, export_cameras=False, export_lights=False, export_materials="EXPORT")
+    with gltf_friendly_materials(objs):
+        bpy.ops.export_scene.gltf(
+            filepath=path, export_format="GLB", use_selection=True, export_extras=True, export_yup=True,
+            export_apply=apply_modifiers, export_cameras=False, export_lights=False, export_materials="EXPORT")
 
 
 # =============================================================================
