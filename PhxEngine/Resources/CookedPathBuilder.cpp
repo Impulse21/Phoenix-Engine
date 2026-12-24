@@ -27,4 +27,9 @@ namespace phx::resources
         const std::string filename = GetFileNameWithoutExt(source_path);
         return "resources://materials/" + filename + "_" + sub_asset_name + ".phxmtl";
     }
+
+    std::string CookedLevelPath(const std::string& level_name)
+    {
+        return "resources://levels/" + level_name + ".phxlvl";
+    }
 }

@@ -1,6 +1,7 @@
 add_executable(PhxCook
     "PhxCook.cpp"
     "AssetCook.cpp"
+    "CookFiles.cpp"
     "KitCook.cpp"
     "LevelCook.cpp"
     "JsonRead.cpp"

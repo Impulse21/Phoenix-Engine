@@ -5,7 +5,7 @@
 namespace phx::resources
 {
     constexpr u32 kTextureFileMagic   = MakeTag('P', 'X', 'T', 'X');
-    constexpr u16 kTextureFileVersion = 2;
+    constexpr u16 kTextureFileVersion = 1;
 
     // TextureResource::CpuData.
     constexpr u32 kTextureChunkType_Cpu = MakeTag('C', 'P', 'U', '\0');

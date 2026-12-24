@@ -3,8 +3,9 @@
 #include <PhxEngine/Core/Jobs.h>
 #include <PhxEngine/Core/Log.h>
 #include <PhxEngine/Core/Span.h>
-#include <PhxEngine/Platform/IO.h>
 #include <PhxEngine/Resources/ResourceFileFormat.h>
+
+#include <PhxCook/CookFiles.h>
 
 #include <cgltf.h>
 #include <stb_image.h>
@@ -33,26 +34,6 @@ namespace
         std::vector<TextureRole>                       image_roles; // Parallel to images
         std::unordered_map<const cgltf_image*, u32>    image_indices;
     };
-
-    MemoryBuffer ReadOsFile(const char* path)
-    {
-        const Result<platform::PlatformFileAttributes> attributes = platform::GetFileAttr(path);
-        if (attributes.HasError())
-            return {};
-
-        Result<platform::PlatformFileHandle> file = platform::OpenFile(path, platform::FileMode::Read | platform::FileMode::Binary);
-        if (file.HasError())
-            return {};
-
-        MemoryBuffer buffer(attributes->size);
-        const size_t bytes_read = platform::ReadFile(*file, buffer.Data(), buffer.Size());
-        platform::CloseFile(*file);
-
-        if (bytes_read != buffer.Size())
-            return {};
-
-        return buffer;
-    }
 
     // -- Materials ---
 

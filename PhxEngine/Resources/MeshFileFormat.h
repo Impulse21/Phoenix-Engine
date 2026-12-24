@@ -16,6 +16,20 @@ namespace phx::resources
     // Optional. Starts with a MeshletChunkHeader. Uploaded as is.
     constexpr u32 kMeshChunkType_Meshlets = MakeTag('M', 'L', 'E', 'T');
 
+    // Optional. BlasGeometry[], one per draw and in the same order. Only describes the
+    // geometry chunk, so a BLAS build never needs DrawInfo or the vertex stream headers.
+    constexpr u32 kMeshChunkType_Blas     = MakeTag('B', 'L', 'A', 'S');
+
+    // Byte offsets are into the geometry chunk.
+    struct BlasGeometry
+    {
+        u32 position_byte_offset;   // Tightly packed float3
+        u32 vertex_count;
+        u32 index_byte_offset;      // u32 indices
+        u32 index_count;
+    };
+    static_assert(sizeof(BlasGeometry) == 16);
+
     // Byte offsets are from the start of the meshlet chunk.
     struct MeshletChunkHeader
     {

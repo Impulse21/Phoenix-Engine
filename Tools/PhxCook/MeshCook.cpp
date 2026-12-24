@@ -105,6 +105,29 @@ namespace
         return builder.Finalize();
     }
 
+    MemoryBuffer BuildBlasChunk(const IntermediateMesh& mesh, const std::vector<CpuData::DrawInfo>& draws, const MemoryBuffer& geometry)
+    {
+        // -- Reserve ---
+        BinaryBuilder builder;
+        const OffsetHandle entries_offset = builder.ReserveArray<resources::BlasGeometry>(draws.size());
+
+        // -- Place ---
+        builder.Commit();
+
+        auto* entries = builder.PlaceType<resources::BlasGeometry>(entries_offset);
+        for (size_t i = 0; i < draws.size(); ++i)
+        {
+            const auto* streams = reinterpret_cast<const renderer::VertexStreamsHeader*>(geometry.Data() + draws[i].stream_header_byte_offset);
+
+            entries[i].position_byte_offset = streams->desc[renderer::VertexStream_Position].GetOffset();
+            entries[i].vertex_count         = static_cast<u32>(mesh.primitives[i].positions.size());
+            entries[i].index_byte_offset    = draws[i].index_byte_offset;
+            entries[i].index_count          = draws[i].index_count;
+        }
+
+        return builder.Finalize();
+    }
+
     MemoryBuffer BuildMeshletChunk(const IntermediateMesh& mesh)
     {
         size_t meshlet_count = 0, vertex_count = 0, triangle_index_count = 0;
@@ -236,6 +259,8 @@ Result<MemoryBuffer> phx::cook::CookMesh(const IntermediateMesh& mesh, const std
     if (geometry.HasError())
         return Unexpected(geometry.GetError());
 
+    MemoryBuffer blas = BuildBlasChunk(mesh, draws, geometry.GetValue());
+
     file.AddChunk(resources::kMeshChunkType_Cpu, BuildCpuChunk(mesh, draws));
     file.AddChunk(resources::kMeshChunkType_Geometry, std::move(geometry.GetValue()));
 
@@ -243,6 +268,8 @@ Result<MemoryBuffer> phx::cook::CookMesh(const IntermediateMesh& mesh, const std
         [](const IntermediateMesh::Primitive& prim) { return !prim.meshlets.empty(); });
     if (has_meshlets)
         file.AddChunk(resources::kMeshChunkType_Meshlets, BuildMeshletChunk(mesh));
+
+    file.AddChunk(resources::kMeshChunkType_Blas, std::move(blas));
 
     Result<MemoryBuffer> bytes = file.Build();
     if (bytes.HasError())

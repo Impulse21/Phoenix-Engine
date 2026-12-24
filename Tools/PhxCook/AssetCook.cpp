@@ -6,6 +6,7 @@
 #include <PhxEngine/Core/Log.h>
 #include <PhxEngine/Resources/CookedPathBuilder.h>
 
+#include <PhxCook/CookFiles.h>
 #include <PhxCook/Intermediate/IntermediateAssets.h>
 #include <PhxCook/MaterialCook.h>
 #include <PhxCook/MeshCook.h>
@@ -16,10 +17,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <string>
-#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -55,41 +53,6 @@ namespace
                 return &profile;
         }
         return nullptr;
-    }
-
-    // Cooked files refer to each other by "resources://" path. The output
-    // directory is what the engine mounts there.
-    std::string ToOutputPath(const char* out_dir, const std::string& virtual_path)
-    {
-        constexpr std::string_view kScheme = "resources://";
-        PHX_ASSERT(virtual_path.starts_with(kScheme));
-        return std::string(out_dir) + "/" + virtual_path.substr(kScheme.size());
-    }
-
-    bool WriteOsFile(const std::string& path, const MemoryBuffer& data)
-    {
-        std::error_code error;
-        std::filesystem::create_directories(std::filesystem::path(path).parent_path(), error);
-
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        file.write(reinterpret_cast<const char*>(data.Data()), static_cast<std::streamsize>(data.Size()));
-        file.close();
-        if (!file)
-        {
-            PHX_LOG_ERROR(Log::Channels::App, "Could not write '{0}'", path);
-            return false;
-        }
-        return true;
-    }
-
-    // Asset names become file names.
-    bool IsValidFileName(const std::string& name)
-    {
-        if (!name.empty() && name.find_first_of("/\\:*?\"<>|") == std::string::npos)
-            return true;
-
-        PHX_LOG_ERROR(Log::Channels::App, "'{0}' cannot be used as a file name", name);
-        return false;
     }
 
     // Assets cook in parallel, so two of one type must never share a file name.
