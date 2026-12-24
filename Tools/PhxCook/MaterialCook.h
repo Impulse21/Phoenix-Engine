@@ -8,10 +8,11 @@
 
 namespace phx::cook
 {
-    struct IntermediateKit;
+    struct IntermediateAssets;
     struct IntermediateMaterial;
 
     // Returns the contents of a cooked material file, see MaterialFileFormat.h.
-    // Textures are referred to by their cooked path. Errors are logged.
-    Result<MemoryBuffer> CookMaterial(const IntermediateMaterial& material, const IntermediateKit& kit, const std::string& kit_name);
+    // Textures are referred to by their cooked path. source_name is the kit or level
+    // the assets come from. Errors are logged.
+    Result<MemoryBuffer> CookMaterial(const IntermediateMaterial& material, const IntermediateAssets& assets, const std::string& source_name);
 }

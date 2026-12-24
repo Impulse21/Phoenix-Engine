@@ -7,7 +7,7 @@
 #include <PhxEngine/Resources/MaterialResource.h>
 #include <PhxEngine/Resources/TextureFileFormat.h>
 
-#include <PhxCook/Intermediate/IntermediateKit.h>
+#include <PhxCook/Intermediate/IntermediateAssets.h>
 #include <PhxCook/ResourceFileBuilder.h>
 
 #include <algorithm>
@@ -26,8 +26,8 @@ namespace
     // Names match the fields of renderer::MaterialData.
     std::vector<MaterialParam> BuildParams(
         const IntermediateMaterial& material,
-        const IntermediateKit&      kit,
-        const std::string&          kit_name,
+        const IntermediateAssets&   assets,
+        const std::string&          source_name,
         ResourceFileBuilder&        file)
     {
         std::vector<MaterialParam> params;
@@ -46,8 +46,8 @@ namespace
             if (texture_index == IntermediateMaterial::kInvalidTextureIndex)
                 return;
 
-            PHX_ASSERT(texture_index < kit.textures.size());
-            const std::string path = resources::CookedTexturePath(kit_name, kit.textures[texture_index].name);
+            PHX_ASSERT(texture_index < assets.textures.size());
+            const std::string path = resources::CookedTexturePath(source_name, assets.textures[texture_index].name);
 
             MaterialParam& param = params.emplace_back();
             param.name_offset = file.AddString(name);
@@ -96,12 +96,12 @@ namespace
     }
 }
 
-Result<MemoryBuffer> phx::cook::CookMaterial(const IntermediateMaterial& material, const IntermediateKit& kit, const std::string& kit_name)
+Result<MemoryBuffer> phx::cook::CookMaterial(const IntermediateMaterial& material, const IntermediateAssets& assets, const std::string& source_name)
 {
-    ResourceFileBuilder file(resources::kMaterialFileMagic, resources::kMaterialFileVersion, kit.source_hash);
+    ResourceFileBuilder file(resources::kMaterialFileMagic, resources::kMaterialFileVersion, assets.source_hash);
 
     const u32 archetype_name_offset = file.AddString(material.archetype);
-    const std::vector<MaterialParam> params = BuildParams(material, kit, kit_name, file);
+    const std::vector<MaterialParam> params = BuildParams(material, assets, source_name, file);
     file.AddChunk(resources::kMaterialChunkType_Cpu, BuildCpuChunk(material, archetype_name_offset, params));
 
     Result<MemoryBuffer> bytes = file.Build();

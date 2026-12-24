@@ -84,7 +84,7 @@ namespace phx::cook
     // grouped so the cook can fill one instance buffer per piece.
     struct StaticPieceGroup
     {
-        std::string                 piece;      // resolved through the kit tables later
+        std::string                 piece;      // resolved to a cooked mesh path by the cook
         std::vector<PieceTransform> transforms;
     };
 

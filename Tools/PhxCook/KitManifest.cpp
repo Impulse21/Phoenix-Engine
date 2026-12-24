@@ -27,7 +27,7 @@ bool phx::cook::ParseKitManifest(const char* path, KitManifest& out)
         if (pieces->empty())
             errors.Add("pieces", "is empty; a kit needs at least one piece");
 
-        // Piece names are the keys of the kit table, so they must be unique.
+        // Piece names become file names, so they must be unique.
         std::unordered_set<std::string> seen;
         out.pieces.reserve(pieces->size());
 

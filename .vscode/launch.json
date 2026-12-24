@@ -87,7 +87,7 @@
         "kit",
         "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_architecture.kit.glb",
         "-cook_manifest=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_architecture.kit.manifest.json",
-        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits"
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/resources"
       ],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
@@ -102,7 +102,7 @@
         "kit",
         "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_architecture.kit.glb",
         "-cook_manifest=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_architecture.kit.manifest.json",
-        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits"
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/resources"
       ],
       "cwd": "${workspaceFolder}",
       "terminal": "integrated",
@@ -117,7 +117,7 @@
         "kit",
         "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_props.kit.glb",
         "-cook_manifest=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_props.kit.manifest.json",
-        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits"
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/resources"
       ],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
@@ -132,7 +132,7 @@
         "kit",
         "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_props.kit.glb",
         "-cook_manifest=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/kits/dungeon_props.kit.manifest.json",
-        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits"
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/resources"
       ],
       "cwd": "${workspaceFolder}",
       "terminal": "integrated",
@@ -146,8 +146,7 @@
       "args": [
         "level",
         "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/levels/test_hall.level.json",
-        "-cook_kits=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits",
-        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/levels"
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/resources"
       ],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
@@ -161,8 +160,7 @@
       "args": [
         "level",
         "-cook_in=${workspaceFolder}/Samples/Horde/Assets/Cooked/exported/levels/test_hall.level.json",
-        "-cook_kits=${workspaceFolder}/Samples/Horde/Assets/Cooked/kits",
-        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/levels"
+        "-cook_out=${workspaceFolder}/Samples/Horde/Assets/Cooked/resources"
       ],
       "cwd": "${workspaceFolder}",
       "terminal": "integrated",

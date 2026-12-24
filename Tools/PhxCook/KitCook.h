@@ -8,8 +8,8 @@ namespace phx::cook
     {
         const char* glb_path;       // <name>.kit.glb from the exporter's kit mode
         const char* manifest_path;  // <name>.kit.manifest.json
-        const char* out_dir;        // Cooked/kits
-        const char* platform;       // Profile name, see kPlatformProfiles in KitCook.cpp
+        const char* out_dir;        // What the engine mounts at "resources://"
+        const char* platform;       // Profile name, see kPlatformProfiles in AssetCook.cpp
     };
 
     // Returns false on any error. The error has already been logged,

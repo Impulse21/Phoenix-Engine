@@ -7,8 +7,8 @@ namespace phx::cook
     struct LevelCookArgs
     {
         const char* level_json_path;    // <name>.level.json. The geo glb and schema sit next to it.
-        const char* kits_dir;           // Cooked/kits, holds the kit tables the level resolves against
-        const char* out_dir;            // Cooked/levels
+        const char* out_dir;            // What the engine mounts at "resources://". Its kits are cooked here first.
+        const char* platform;           // Profile name, see kPlatformProfiles in AssetCook.cpp
     };
 
     // Returns false on any error. The error has already been logged,

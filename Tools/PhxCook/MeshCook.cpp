@@ -219,7 +219,7 @@ namespace
     }
 }
 
-Result<MemoryBuffer> phx::cook::CookMesh(const IntermediateMesh& mesh, const std::string& kit_name, u64 source_hash)
+Result<MemoryBuffer> phx::cook::CookMesh(const IntermediateMesh& mesh, const std::string& source_name, u64 source_hash)
 {
     ResourceFileBuilder file(resources::kMeshFileMagic, resources::kMeshFileVersion, source_hash);
 
@@ -229,7 +229,7 @@ Result<MemoryBuffer> phx::cook::CookMesh(const IntermediateMesh& mesh, const std
         const IntermediateMesh::Primitive& prim = mesh.primitives[i];
         draws[i].material_dependency = prim.material_index == IntermediateMesh::kInvalidMaterialIndex
             ? resources::kInvalidDependency
-            : file.AddDependency(resources::kMaterialFileMagic, resources::CookedMaterialPath(kit_name, prim.material_name));
+            : file.AddDependency(resources::kMaterialFileMagic, resources::CookedMaterialPath(source_name, prim.material_name));
     }
 
     Result<MemoryBuffer> geometry = BuildGeometryChunk(mesh, draws);

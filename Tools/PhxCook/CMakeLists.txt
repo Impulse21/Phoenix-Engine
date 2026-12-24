@@ -1,5 +1,6 @@
 add_executable(PhxCook
     "PhxCook.cpp"
+    "AssetCook.cpp"
     "KitCook.cpp"
     "LevelCook.cpp"
     "JsonRead.cpp"
@@ -10,13 +11,13 @@ add_executable(PhxCook
     "ResourceFileBuilder.cpp"
     "TextureCook.cpp"
     "LevelFile.cpp"
-    "Importers/GltfKitImporter.cpp"
+    "Importers/GltfImporter.cpp"
 )
 
 phx_add_app(PhxCook)
 
 # Lets PhxCook's own headers be included by full path, the same way the engine's
-# are: #include <PhxCook/Intermediate/IntermediateKit.h>
+# are: #include <PhxCook/Intermediate/IntermediateAssets.h>
 target_include_directories(PhxCook PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 # cgltf: headers only. Its function bodies are compiled once, in PhxEngine's

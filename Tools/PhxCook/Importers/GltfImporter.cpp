@@ -1,4 +1,4 @@
-#include <PhxCook/Importers/GltfKitImporter.h>
+#include <PhxCook/Importers/GltfImporter.h>
 
 #include <PhxEngine/Core/Jobs.h>
 #include <PhxEngine/Core/Log.h>
@@ -20,11 +20,11 @@ using namespace phx::cook;
 
 namespace
 {
-    // The materials and images the kit's pieces use, in the order they are first
-    // seen. An entry's position is its index in IntermediateKit. The maps only
+    // The materials and images the imported meshes use, in the order they are first
+    // seen. An entry's position is its index in IntermediateAssets. The maps only
     // look that index up and are never iterated, so the output order is the same
     // on every run.
-    struct KitSources
+    struct AssetSources
     {
         std::vector<const cgltf_material*>             materials;
         std::unordered_map<const cgltf_material*, u32> material_indices;
@@ -57,7 +57,6 @@ namespace
     // -- Materials ---
 
     // When materials use one image for different roles, the highest priority wins.
-    // Same order as the engine's GltfImporter.
     int RolePriority(TextureRole role)
     {
         switch (role)
@@ -81,7 +80,7 @@ namespace
         const cgltf_texture_view& view,
         TextureRole               role,
         const std::string&        material_name,
-        KitSources&               sources,
+        AssetSources&               sources,
         u32&                      out_index)
     {
         if (!view.texture)
@@ -118,7 +117,7 @@ namespace
     }
 
     // Also adds the images the material uses to sources.
-    bool ImportMaterial(const cgltf_data& gltf_data, const cgltf_material& mtl, KitSources& sources, IntermediateMaterial& out)
+    bool ImportMaterial(const cgltf_data& gltf_data, const cgltf_material& mtl, AssetSources& sources, IntermediateMaterial& out)
     {
         out.name = mtl.name
             ? mtl.name
@@ -318,9 +317,9 @@ namespace
         }
 
         if (!supported)
-            PHX_LOG_WARN(Log::Channels::App, "Piece '{0}': ignoring unsupported attribute {1}", mesh_name, attribute_name);
+            PHX_LOG_WARN(Log::Channels::App, "Mesh '{0}': ignoring unsupported attribute {1}", mesh_name, attribute_name);
         if (!ok)
-            PHX_LOG_ERROR(Log::Channels::App, "Piece '{0}': could not read attribute {1}", mesh_name, attribute_name);
+            PHX_LOG_ERROR(Log::Channels::App, "Mesh '{0}': could not read attribute {1}", mesh_name, attribute_name);
 
         return ok;
     }
@@ -328,19 +327,19 @@ namespace
     bool ImportPrimitive(
         const cgltf_primitive&       gltf_prim,
         const std::string&           mesh_name,
-        const KitSources&            sources,
+        const AssetSources&            sources,
         Span<IntermediateMaterial>   materials,
         IntermediateMesh::Primitive& out)
     {
         if (gltf_prim.type != cgltf_primitive_type_triangles)
         {
-            PHX_LOG_ERROR(Log::Channels::App, "Piece '{0}': only triangle lists are supported", mesh_name);
+            PHX_LOG_ERROR(Log::Channels::App, "Mesh '{0}': only triangle lists are supported", mesh_name);
             return false;
         }
 
         if (gltf_prim.has_draco_mesh_compression)
         {
-            PHX_LOG_ERROR(Log::Channels::App, "Piece '{0}': Draco compression is not supported", mesh_name);
+            PHX_LOG_ERROR(Log::Channels::App, "Mesh '{0}': Draco compression is not supported", mesh_name);
             return false;
         }
 
@@ -352,7 +351,7 @@ namespace
 
         if (out.positions.empty() || out.normals.empty())
         {
-            PHX_LOG_ERROR(Log::Channels::App, "Piece '{0}': has no {1}", mesh_name, out.positions.empty() ? "positions" : "normals");
+            PHX_LOG_ERROR(Log::Channels::App, "Mesh '{0}': has no {1}", mesh_name, out.positions.empty() ? "positions" : "normals");
             return false;
         }
 
@@ -361,7 +360,7 @@ namespace
             out.indices.resize(gltf_prim.indices->count);
             if (cgltf_accessor_unpack_indices(gltf_prim.indices, out.indices.data(), sizeof(u32), out.indices.size()) != out.indices.size())
             {
-                PHX_LOG_ERROR(Log::Channels::App, "Piece '{0}': could not read indices", mesh_name);
+                PHX_LOG_ERROR(Log::Channels::App, "Mesh '{0}': could not read indices", mesh_name);
                 return false;
             }
         }
@@ -374,13 +373,13 @@ namespace
 
         if (out.indices.empty() || out.indices.size() % 3 != 0)
         {
-            PHX_LOG_ERROR(Log::Channels::App, "Piece '{0}': {1} indices is not a whole number of triangles", mesh_name, out.indices.size());
+            PHX_LOG_ERROR(Log::Channels::App, "Mesh '{0}': {1} indices is not a whole number of triangles", mesh_name, out.indices.size());
             return false;
         }
 
         if (!gltf_prim.material)
         {
-            PHX_LOG_WARN(Log::Channels::App, "Piece '{0}': has a primitive with no material", mesh_name);
+            PHX_LOG_WARN(Log::Channels::App, "Mesh '{0}': has a primitive with no material", mesh_name);
             out.material_index = IntermediateMesh::kInvalidMaterialIndex;
             return true;
         }
@@ -403,11 +402,11 @@ namespace
     }
 
     // Called from job threads: only write to out.
-    bool ImportMesh(const cgltf_mesh& mesh, const KitSources& sources, Span<IntermediateMaterial> materials, IntermediateMesh& out)
+    bool ImportMesh(const cgltf_mesh& mesh, const AssetSources& sources, Span<IntermediateMaterial> materials, IntermediateMesh& out)
     {
         if (mesh.primitives_count == 0)
         {
-            PHX_LOG_ERROR(Log::Channels::App, "Piece '{0}': mesh is empty", out.name);
+            PHX_LOG_ERROR(Log::Channels::App, "Mesh '{0}': mesh is empty", out.name);
             return false;
         }
 
@@ -421,13 +420,22 @@ namespace
     }
 }
 
-Result<IntermediateKit> phx::cook::GltfKitImporter::ImportKit(const char* glb_path, const KitManifest& kit_manifest)
+phx::cook::GltfImporter::~GltfImporter()
 {
-    MemoryBuffer source = ReadOsFile(glb_path);
-    if (source.IsEmpty())
+    if (m_gltf_data)
+    {
+        cgltf_free(m_gltf_data);
+    }
+}
+
+bool phx::cook::GltfImporter::Open(const char* glb_path)
+{
+    m_path   = glb_path;
+    m_source = ReadOsFile(glb_path);
+    if (m_source.IsEmpty())
     {
         PHX_LOG_ERROR(Log::Channels::App, "Could not read glTF file '{0}'", glb_path);
-        return Unexpected(ResultError::NotFound);
+        return false;
     }
 
     cgltf_options options = {
@@ -439,97 +447,106 @@ Result<IntermediateKit> phx::cook::GltfKitImporter::ImportKit(const char* glb_pa
 #endif
     };
 
-    cgltf_data*  gltf_data = nullptr;
-    cgltf_result result    = cgltf_parse(&options, source.Data(), source.Size(), &gltf_data);
-    if (result != cgltf_result_success)
+    if (cgltf_parse(&options, m_source.Data(), m_source.Size(), &m_gltf_data) != cgltf_result_success)
     {
         PHX_LOG_ERROR(Log::Channels::App, "Couldn't parse glTF file '{0}'", glb_path);
-        return Unexpected(ResultError::Failure);
+        return false;
     }
 
-    result = cgltf_load_buffers(&options, gltf_data, glb_path);
-    if (result != cgltf_result_success)
+    if (cgltf_load_buffers(&options, m_gltf_data, glb_path) != cgltf_result_success)
     {
         PHX_LOG_ERROR(Log::Channels::App, "Couldn't load glTF file '{0}'", glb_path);
-        cgltf_free(gltf_data);
-        return Unexpected(ResultError::Failure);
+        return false;
     }
 
     // Checks accessor bounds, attribute counts and index ranges, so the import
     // code below can read them without checking again.
-    result = cgltf_validate(gltf_data);
-    if (result != cgltf_result_success)
+    if (cgltf_validate(m_gltf_data) != cgltf_result_success)
     {
         PHX_LOG_ERROR(Log::Channels::App, "glTF file '{0}' is invalid", glb_path);
-        cgltf_free(gltf_data);
+        return false;
+    }
+
+    return true;
+}
+
+Result<IntermediateAssets> phx::cook::GltfImporter::ImportMeshes(const char* glb_path, const std::vector<std::string>& node_names)
+{
+    GltfImporter importer;
+    if (!importer.Open(glb_path))
         return Unexpected(ResultError::Failure);
-    }
 
-    GltfKitImporter importer(std::move(source), gltf_data);
-    return importer.Import(kit_manifest);
-}
-
-phx::cook::GltfKitImporter::GltfKitImporter(MemoryBuffer source, cgltf_data* gltf_data) noexcept
-    : m_source(std::move(source))
-    , m_gltf_data(gltf_data)
-{
-}
-
-phx::cook::GltfKitImporter::~GltfKitImporter()
-{
-    if (m_gltf_data)
+    std::unordered_map<std::string, const cgltf_mesh*> mesh_map;
+    for (const cgltf_node& node : Span<cgltf_node>(importer.m_gltf_data->nodes, importer.m_gltf_data->nodes_count))
     {
-        cgltf_free(m_gltf_data);
-    }
-}
-
-
-Result<IntermediateKit> phx::cook::GltfKitImporter::Import(const KitManifest& kit_manifest)
-{
-    std::unordered_map<std::string, cgltf_mesh*> mesh_map;
-    
-    // -- Collect a map of meshes by node name for cross reference with manifest ---
-    for (cgltf_size i = 0; i < m_gltf_data->nodes_count; ++i)
-    {
-        cgltf_node& node = m_gltf_data->nodes[i];
-        if (node.mesh && node.name != nullptr)
-        {
+        if (node.mesh && node.name)
             mesh_map[node.name] = node.mesh;
-        }
     }
 
-    // -- Collect the cgltf meshes ---
-    std::vector<cgltf_mesh*> meshes_to_import;
-    meshes_to_import.reserve(kit_manifest.pieces.size());
+    std::vector<MeshSource> mesh_sources;
+    mesh_sources.reserve(node_names.size());
 
     bool missing_meshes = false;
-    for (auto& piece : kit_manifest.pieces)
+    for (const std::string& name : node_names)
     {
-        auto itr = mesh_map.find(piece.name);
-        if (itr != mesh_map.end())
+        const auto itr = mesh_map.find(name);
+        if (itr == mesh_map.end())
         {
-            meshes_to_import.push_back(itr->second);
-        }
-        else
-        {
-            PHX_LOG_ERROR(Log::Channels::App, "Could not find mesh for piece '{0}'", piece.name.c_str());
+            PHX_LOG_ERROR(Log::Channels::App, "Could not find mesh '{0}' in '{1}'", name, glb_path);
             missing_meshes = true;
+            continue;
         }
+        mesh_sources.push_back({ name, itr->second });
     }
 
     if (missing_meshes)
-    {
-        PHX_LOG_ERROR(Log::Channels::App, "Missing meshes for kit '{0}'", kit_manifest.name);
         return Unexpected(ResultError::Failure);
+
+    return importer.Import(mesh_sources);
+}
+
+Result<IntermediateAssets> phx::cook::GltfImporter::ImportScene(const char* glb_path)
+{
+    GltfImporter importer;
+    if (!importer.Open(glb_path))
+        return Unexpected(ResultError::Failure);
+
+    std::vector<MeshSource>       mesh_sources;
+    std::vector<IntermediateNode> nodes;
+    std::unordered_map<const cgltf_mesh*, u32> mesh_indices; // Only looked up, never iterated
+
+    for (cgltf_size i = 0; i < importer.m_gltf_data->nodes_count; ++i)
+    {
+        const cgltf_node& gltf_node = importer.m_gltf_data->nodes[i];
+        if (!gltf_node.mesh)
+            continue;
+
+        IntermediateNode& node = nodes.emplace_back();
+        node.name = gltf_node.name ? gltf_node.name : "Node_" + std::to_string(i);
+        cgltf_node_transform_world(&gltf_node, node.world_transform);
+
+        const auto [itr, inserted] = mesh_indices.try_emplace(gltf_node.mesh, static_cast<u32>(mesh_sources.size()));
+        if (inserted)
+            mesh_sources.push_back({ node.name, gltf_node.mesh });
+        node.mesh_index = itr->second;
     }
 
-    // -- Collect the materials in use, in manifest order ---
-    KitSources sources;
-    for (const cgltf_mesh* mesh : meshes_to_import)
+    Result<IntermediateAssets> assets = importer.Import(mesh_sources);
+    if (!assets.HasError())
+        assets.GetValue().nodes = std::move(nodes);
+    return assets;
+}
+
+Result<IntermediateAssets> phx::cook::GltfImporter::Import(const std::vector<MeshSource>& mesh_sources)
+{
+    // -- Collect the materials in use, in mesh order ---
+    AssetSources sources;
+    for (const MeshSource& mesh_source : mesh_sources)
     {
-        for (cgltf_size i = 0; i < mesh->primitives_count; ++i)
+        const cgltf_mesh& mesh = *mesh_source.mesh;
+        for (cgltf_size i = 0; i < mesh.primitives_count; ++i)
         {
-            const cgltf_material* mtl = mesh->primitives[i].material;
+            const cgltf_material* mtl = mesh.primitives[i].material;
             if (mtl && sources.material_indices.try_emplace(mtl, static_cast<u32>(sources.materials.size())).second)
                 sources.materials.push_back(mtl);
         }
@@ -537,27 +554,27 @@ Result<IntermediateKit> phx::cook::GltfKitImporter::Import(const KitManifest& ki
 
     if (sources.materials.size() > IntermediateMesh::kInvalidMaterialIndex)
     {
-        PHX_LOG_ERROR(Log::Channels::App, "Kit '{0}' uses {1} materials, the limit is {2}",
-            kit_manifest.name, sources.materials.size(), IntermediateMesh::kInvalidMaterialIndex);
+        PHX_LOG_ERROR(Log::Channels::App, "'{0}' uses {1} materials, the limit is {2}",
+            m_path, sources.materials.size(), IntermediateMesh::kInvalidMaterialIndex);
         return Unexpected(ResultError::Failure);
     }
 
-    IntermediateKit kit;
-    kit.source_hash = resources::HashBytes(m_source.Data(), m_source.Size());
+    IntermediateAssets assets;
+    assets.source_hash = resources::HashBytes(m_source.Data(), m_source.Size());
 
     // -- Import materials. Serial, because this also collects the images in use ---
     bool materials_ok = true;
-    kit.materials.resize(sources.materials.size());
+    assets.materials.resize(sources.materials.size());
     for (size_t i = 0; i < sources.materials.size(); ++i)
-        materials_ok = ImportMaterial(*m_gltf_data, *sources.materials[i], sources, kit.materials[i]) && materials_ok;
+        materials_ok = ImportMaterial(*m_gltf_data, *sources.materials[i], sources, assets.materials[i]) && materials_ok;
 
     if (!materials_ok)
         return Unexpected(ResultError::Failure);
 
     // -- Import textures and meshes together, neither needs the other ---
     // Each job writes only to its own element, so size both vectors up front.
-    kit.textures.resize(sources.images.size());
-    kit.meshes.resize(meshes_to_import.size());
+    assets.textures.resize(sources.images.size());
+    assets.meshes.resize(mesh_sources.size());
 
     std::atomic_bool import_failed = false;
 
@@ -565,7 +582,7 @@ Result<IntermediateKit> phx::cook::GltfKitImporter::Import(const KitManifest& ki
     const auto import_texture = [&](const Jobs::DispatchId& id)
     {
         const u32 i = id.global_index;
-        if (!ImportTexture(*m_gltf_data, *sources.images[i], sources.image_roles[i], kit.textures[i]))
+        if (!ImportTexture(*m_gltf_data, *sources.images[i], sources.image_roles[i], assets.textures[i]))
             import_failed = true;
     };
 
@@ -573,23 +590,22 @@ Result<IntermediateKit> phx::cook::GltfKitImporter::Import(const KitManifest& ki
     {
         const u32 i = id.global_index;
 
-        // The piece name is the permanent ID, not the glTF mesh name.
-        kit.meshes[i].name = kit_manifest.pieces[i].name;
-        if (!ImportMesh(*meshes_to_import[i], sources, kit.materials, kit.meshes[i]))
+        assets.meshes[i].name = mesh_sources[i].name;
+        if (!ImportMesh(*mesh_sources[i].mesh, sources, assets.materials, assets.meshes[i]))
             import_failed = true;
     };
 
     // Textures first, they are the longest jobs.
     Jobs::Barrier barrier;
-    Jobs::Dispatch(import_texture, static_cast<u32>(kit.textures.size()), 1, barrier);
-    Jobs::Dispatch(import_mesh, static_cast<u32>(kit.meshes.size()), 1, barrier);
+    Jobs::Dispatch(import_texture, static_cast<u32>(assets.textures.size()), 1, barrier);
+    Jobs::Dispatch(import_mesh, static_cast<u32>(assets.meshes.size()), 1, barrier);
     Jobs::Wait(barrier);
 
     if (import_failed)
         return Unexpected(ResultError::Failure);
 
-    PHX_LOG_INFO(Log::Channels::App, "Imported kit '{0}': {1} meshes, {2} materials, {3} textures",
-        kit_manifest.name, kit.meshes.size(), kit.materials.size(), kit.textures.size());
+    PHX_LOG_INFO(Log::Channels::App, "Imported '{0}': {1} meshes, {2} materials, {3} textures",
+        m_path, assets.meshes.size(), assets.materials.size(), assets.textures.size());
 
-    return kit;
+    return assets;
 }

@@ -13,5 +13,5 @@ namespace phx::cook
     // Returns the contents of a cooked mesh file, see MeshFileFormat.h. The
     // meshlet chunk is left out if BuildMeshlets has not run on the mesh.
     // Errors are logged.
-    Result<MemoryBuffer> CookMesh(const IntermediateMesh& mesh, const std::string& kit_name, u64 source_hash);
+    Result<MemoryBuffer> CookMesh(const IntermediateMesh& mesh, const std::string& source_name, u64 source_hash);
 }

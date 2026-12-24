@@ -31,7 +31,7 @@ The pipeline turns Blender work into files the engine loads without knowing Blen
 
 *Diagram: Kits and levels take the same two steps before the engine loads them (pipeline · 2 source types, 3 steps, 1 build script)*
 
-Every kit and every level goes export, cook, load. A level resolves its piece names through the cooked kit tables, so kits cook first. The Python build script drives each step and skips whatever has not changed.
+Every kit and every level goes export, cook, load. A level refers to its pieces by cooked mesh path, and the cook checks that each file exists, so kits cook first. The Python build script drives each step and skips whatever has not changed.
 
 ## Blender conventions the exporter relies on
 
@@ -131,7 +131,7 @@ The manifest is what the cook and the level validator read. A piece entry looks 
 
 - One mesh asset per piece with a BLAS-ready vertex and index layout.
 - One material asset per distinct material, referenced by index from each piece.
-- A kit table mapping piece name to asset ID. Levels resolve names through this table at load.
+- No table from piece name to mesh is needed. A piece always cooks to `resources://meshes/<kit>_<piece>.phxmsh`, so its path follows from its name, and still does once the files are packed into a pak.
 
 **Licence note.** Pack source files, exported glTF and thumbnails belong in `.gitignore`. Cooked output is derived from licensed content, so keep it out of public repositories too.
 
@@ -202,7 +202,7 @@ Anything that belongs to one level and has no kit piece behind it is level-owned
 
 | Asset kind | Lives in | Owned by | Status |
 | --- | --- | --- | --- |
-| Kit piece | Kit glb, then the kit table | The kit, shared by every level | Exporter built |
+| Kit piece | Kit glb, then its own mesh file | The kit, shared by every level | Exporter built |
 | Unique mesh (ground, roof, set piece) | `<name>.geo.glb` | The level | Exporter built |
 | Level-only material and textures | Inside the geo glb | The level | Exported with the glb; sharing by name is a cook decision |
 | Terrain heightfield | `<name>.terrain.r16` plus a `Terrain` entity | The level | Proposed, not built |
@@ -333,9 +333,9 @@ A `.blend` file does not say what it is. The same exporter handles both, so the 
 | Source | Purchased pack `.blend`, read only | Your own level `.blend` |
 | Exporter mode | `--mode kit` | `--mode level` (default) |
 | Exporter output | `<name>.kit.glb` and `<name>.kit.manifest.json` | `<name>.level.json`, `<name>.geo.glb`, `components.schema.json` |
-| Cook output | Mesh and material assets, kit table (piece name to asset ID) | Binary level file |
-| Cache key | Hash of the kit `.glb` | Hash of `level.json` and `geo.glb`, plus the kit tables it names |
-| Depends on | Nothing | The kit tables of every kit it uses |
+| Cook output | Mesh, material and texture files | The same for the level's own geometry, plus the binary level file |
+| Cache key | Hash of the kit `.glb` | Hash of `level.json` and `geo.glb`, plus the kits it names |
+| Depends on | Nothing | The cooked meshes of every kit it uses |
 | Changes | Rarely, when a pack updates | Every editing session |
 
 **Commands**
@@ -380,7 +380,7 @@ blender = "C:/Program Files/Blender Foundation/Blender 5.0/blender.exe"
 packs = "D:/Fab/DungeonPacks"
 ```
 
-The `kits` list is what lets the build order the work and know which kit tables a level depends on. A change to a kit rebuilds every level that lists it. The `prefix` is the start of that kit’s piece names, such as `MOD_`. The exporter uses it to recognise a piece and to report which kits a level uses. A kit with no prefix is left out, and its pieces then need the `phx_piece` property.
+The `kits` list is what lets the build order the work and know which kits a level depends on. A change to a kit rebuilds every level that lists it. The `prefix` is the start of that kit’s piece names, such as `MOD_`. The exporter uses it to recognise a piece and to report which kits a level uses. A kit with no prefix is left out, and its pieces then need the `phx_piece` property.
 
 **Decided: the manifest declares the type.** Whether an input is a kit or a level comes from its section in `pipeline.toml`, not from a folder name or a property inside the `.blend`. A purchased pack never needs editing.
 
@@ -420,19 +420,19 @@ The cook is a C++ executable that reads the exporter's files and writes the engi
 | Hash inputs, decide what is stale, order the work | Yes | No |
 | Check JSON against `components.schema.json` | Yes, fast fail with object names | Yes, again on load |
 | glTF to mesh and material assets | No | Yes |
-| Write binary kit tables and level files | No | Yes |
+| Write binary level files | No | Yes |
 | Axis conversion | No | Yes, once |
 
-**Cooking a kit** gives one mesh asset per piece, one asset per distinct material, and a kit table from piece name to asset ID. It is keyed by the hash of the kit `.glb`.
+**Cooking a kit** gives one mesh asset per piece, one asset per distinct material, and one per texture. It is keyed by the hash of the kit `.glb`.
 
 **Cooking a level**
 
 1. Validate `level.json` against the schema and the format version.
-2. Resolve every piece name through the kit tables. An unknown piece is an error that lists all unknown names at once.
+2. Resolve every piece name to its cooked mesh path. A piece with no cooked file is an error, and all of them are listed at once.
 3. Convert axes: positions and rotations from Blender space to engine space, once.
 4. Cook the meshes in the geo `.glb`. A mesh flagged `shadow_only` is tagged so the raster pass skips it and the BVH keeps it.
-5. Write the level file: a header with version and hash, then static piece groups (piece asset ID, count, transforms), then the entity table (name hash, transform, component blobs keyed by component ID), then grass polygons.
-6. Write a dependency list of the kit tables and glbs used, so a changed kit re-cooks every level that uses it.
+5. Write the level file: a header with version and hash, then static piece groups (mesh path, count, transforms), then the entity table (name hash, transform, component blobs keyed by component ID), then grass polygons.
+6. Write a dependency list of the kits and glbs used, so a changed kit re-cooks every level that uses it.
 
 **At load time**
 
@@ -441,7 +441,7 @@ The cook is a C++ executable that reads the exporter's files and writes the engi
 - Entities become engine entities. Each component blob goes through its `Attach_` function. Scripts reach entities by name hash.
 - `GrassRegion` polygons and density feed the mesh-shader grass. `SkyOpening` and `GodRayWindow` feed the lighting and shaft passes.
 
-**Caching.** A level is re-cooked when its `content_hash`, any kit table it depends on, or the cook's own version changes. A kit is re-cooked when the hash of its `.glb` changes. Exporter output and cooked output both go in `.gitignore`.
+**Caching.** A level is re-cooked when its `content_hash`, any kit it depends on, or the cook's own version changes. A kit is re-cooked when the hash of its `.glb` changes. Exporter output and cooked output both go in `.gitignore`.
 
 ```
 phoenix-engine/
@@ -457,8 +457,9 @@ phoenix-engine/
     Cooked/             not committed
       exported/kits/    exporter output: kit glb + manifest
       exported/levels/  exporter output: level json + geo glb
-      kits/             cooked kits, with a .stamp file each
-      levels/           cooked levels, with a .stamp file each
+      resources/        cooked files of every kit and level, mounted at resources://
+      kits/             one .stamp file per kit
+      levels/           one .stamp file per level
 
 Purchased packs: anywhere on the machine, named by ${packs}
 ```
@@ -469,7 +470,7 @@ The cook does not have to write binary for a level. A level is mostly metadata, 
 
 What the cook has already done by the time the file is written:
 
-- Piece names are resolved to asset IDs. An optional `debug_name` is kept for reading.
+- Piece names are resolved to cooked mesh paths. An optional `debug_name` is kept for reading.
 - Axes are converted once, from Blender Z up to engine Y up. Positions go `(x, y, z)` to `(x, z, -y)` and quaternions `(x, y, z, w)` to `(x, z, -y, w)`. Grass points follow the same mapping.
 - A `counts` block comes first, so the allocator can size itself after parsing.
 - The kit hashes it was cooked against are stored, so a re-cooked kit is caught on load.

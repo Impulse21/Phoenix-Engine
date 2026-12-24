@@ -38,7 +38,7 @@ environment variable is tried, then 'blender' on the PATH.
 
 Status: the Blender command line matches the tested exporter. The cook command line matches
 Tools/PhxCook: a positional mode (kit / level), then engine CVars in -name=value form
-(-cook_in, -cook_manifest, -cook_kits, -cook_out). A non-zero exit code means the cook failed.
+(-cook_in, -cook_manifest, -cook_out). A non-zero exit code means the cook failed.
 """
 
 import argparse
@@ -116,6 +116,7 @@ def load_project(toml_path, export_only=False):
         "exporter": resolve(tools["exporter"], "[tools] exporter") if "exporter" in tools else DEFAULT_EXPORTER,
         "exported": base / "Cooked" / "exported",
         "cooked": base / "Cooked",
+        "resources": base / "Cooked" / "resources",     # the engine mounts this at resources://
         "kits": {},
         "levels": {},
         "kits_done": set(),     # kits already handled in this run, so 'all' does not repeat them
@@ -135,6 +136,8 @@ def load_project(toml_path, export_only=False):
         for kit in kits:
             if kit not in project["kits"]:
                 sys.exit(f"{toml_path.name}: level '{name}' uses unknown kit '{kit}'")
+        if name in project["kits"]:         # cooked file names start with the kit or level name
+            sys.exit(f"{toml_path.name}: '{name}' is both a kit and a level. Rename one of them.")
         project["levels"][name] = {"blend": resolve(entry["blend"], f"[level.{name}] blend"), "kits": kits}
 
     return project
@@ -237,10 +240,9 @@ def build_kit(project, name, force):
     require_file(glb, "exporter output")
     require_file(manifest, "exporter output")
 
-    kits_out = project["cooked"] / "kits"
-    kits_out.mkdir(parents=True, exist_ok=True)
-    run([project["cook"], "kit", f"-cook_in={glb}", f"-cook_manifest={manifest}", f"-cook_out={kits_out}"])
+    run([project["cook"], "kit", f"-cook_in={glb}", f"-cook_manifest={manifest}", f"-cook_out={project['resources']}"])
 
+    stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.write_text(key)
 
 
@@ -249,7 +251,7 @@ def build_level(project, name, force):
     out_dir = project["exported"] / "levels"
 
     if project["export_only"]:
-        # Exporting a level needs no cooked kits: only the cook resolves piece names through them.
+        # Exporting a level needs no cooked kits: only the cook checks that its pieces exist.
         print(f"level {name}: exporting")
         run_blender_export(project, entry["blend"], "level", name, out_dir, entry["kits"])
         level_json = out_dir / f"{name}.level.json"
@@ -257,7 +259,7 @@ def build_level(project, name, force):
         list_files(out_dir, [level_json.name, f"{name}.geo.glb", "components.schema.json"])
         return
 
-    # Kits first, so the level can resolve its piece names against their tables.
+    # Kits first, so the level can check that its pieces exist.
     for kit in entry["kits"]:
         build_kit(project, kit, force)
 
@@ -277,11 +279,9 @@ def build_level(project, name, force):
     level_json = out_dir / f"{name}.level.json"
     require_file(level_json, "exporter output")
 
-    levels_out = project["cooked"] / "levels"
-    levels_out.mkdir(parents=True, exist_ok=True)
-    run([project["cook"], "level", f"-cook_in={level_json}",
-         f"-cook_kits={project['cooked'] / 'kits'}", f"-cook_out={levels_out}"])
+    run([project["cook"], "level", f"-cook_in={level_json}", f"-cook_out={project['resources']}"])
 
+    stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.write_text(key)
 
 
