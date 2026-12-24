@@ -1,24 +1,26 @@
 #pragma once
 
 #include <PhxEngine/Core/MemoryBuffer.h>
+#include <PhxEngine/Core/Result.h>
 
-#include "KitManifest.h"
+#include <PhxCook/Intermediate/IntermediateKit.h>
+#include <PhxCook/KitManifest.h>
 
-class cgltf_data;
+struct cgltf_data;
 
 namespace phx::cook
 {
     class GltfKitImporter
     {
     public:
-        static bool ImportKit(const char* glb_path, const KitManifest& model);
+        static Result<IntermediateKit> ImportKit(const char* glb_path, const KitManifest& kit_manifest);
 
     public:
         ~GltfKitImporter();
         
     private:
         GltfKitImporter(MemoryBuffer source, cgltf_data* gltf_data) noexcept;
-        bool Import();
+        Result<IntermediateKit> Import(const KitManifest& kit_manifest);
 
     private:
         MemoryBuffer m_source;

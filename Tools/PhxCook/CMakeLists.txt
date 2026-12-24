@@ -10,6 +10,10 @@ add_executable(PhxCook
 
 phx_add_app(PhxCook)
 
+# Lets PhxCook's own headers be included by full path, the same way the engine's
+# are: #include <PhxCook/Intermediate/IntermediateKit.h>
+target_include_directories(PhxCook PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
 # cgltf: headers only. Its function bodies are compiled once, in PhxEngine's
 # PhxEngine/Core/cgltf_impl.cpp, and PhxCook's calls resolve to that copy
 # through the PhxEngine link above. Do not define CGLTF_IMPLEMENTATION here:
