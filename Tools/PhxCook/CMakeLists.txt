@@ -20,12 +20,16 @@ target_include_directories(PhxCook PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 # that would give duplicate symbols. If PhxEngine ever stops compiling
 # cgltf_impl.cpp, PhxCook will fail to link with undefined cgltf_* symbols.
 #
+# stb: same as cgltf, compiled once in PhxEngine/Core/stb_impl.cpp. Do not define
+# STB_IMAGE_IMPLEMENTATION here.
+#
 # meshoptimizer: a normal static library, so nothing to watch out for.
 #
 # nlohmann/json: header-only. Include it only from the parser .cpp files (via
 # JsonRead.h), never from a header, to keep its compile cost contained.
 target_link_libraries(PhxCook PRIVATE
     cgltf::cgltf
+    stb::stb
     meshoptimizer
     nlohmann_json::nlohmann_json
 )

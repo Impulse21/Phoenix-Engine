@@ -23,6 +23,9 @@ namespace phx::cook
         IntermediateMesh() = default;
         PHX_MOVE_ONLY(IntermediateMesh);
 
+        // material_index of a primitive with no material. The largest value its 15 bits hold.
+        static constexpr uint32_t kInvalidMaterialIndex = 0x7FFF;
+
         struct Primitive
         {
             std::vector<hlslpp::float3> positions;
