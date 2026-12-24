@@ -14,8 +14,8 @@ namespace
     // One per thread, initialized lazily on first use. Hot-path allocation
     // never locks; only acquiring a new chunk does (see VirtualChunkPool).
     //
-    // Thread exit destroys them: scratch returns its chunks to the page
-    // source, frame chunks stay with the FrameArena until the frame ends.
+    // Thread exit destroys them: scratch returns its chunks to the chunk
+    // pool, frame chunks stay with the FrameArena until the frame ends.
     thread_local phx::FrameAllocator   t_frame;
     thread_local phx::ScratchAllocator t_scratch;
 }
