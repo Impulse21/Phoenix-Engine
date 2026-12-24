@@ -4,6 +4,7 @@ add_executable(PhxCook
     "LevelCook.cpp"
     "JsonRead.cpp"
     "KitManifest.cpp"
+    "MeshOptimizer.cpp"
     "LevelFile.cpp"
     "Importers/GltfKitImporter.cpp"
 )

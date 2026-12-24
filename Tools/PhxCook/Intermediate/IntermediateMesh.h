@@ -26,6 +26,24 @@ namespace phx::cook
         // material_index of a primitive with no material. The largest value its 15 bits hold.
         static constexpr uint32_t kInvalidMaterialIndex = 0x7FFF;
 
+        struct Meshlet
+        {
+            u32 vertex_offset   = 0;    // First entry in Primitive::meshlet_vertices
+            u32 triangle_offset = 0;    // First entry in Primitive::meshlet_triangles
+            u32 vertex_count    = 0;
+            u32 triangle_count  = 0;    // Uses triangle_count * 3 entries
+
+            // Bounding sphere, in mesh space.
+            float center[3] = {};
+            float radius    = 0.0f;
+
+            // Normal cone. The meshlet faces away from the camera when
+            //   dot(center - camera, cone_axis) >= cone_cutoff * length(center - camera) + radius
+            // The defaults never pass that test, two-sided materials keep them.
+            float cone_axis[3] = {};
+            float cone_cutoff  = 1.0f;
+        };
+
         struct Primitive
         {
             std::vector<hlslpp::float3> positions;
@@ -38,6 +56,11 @@ namespace phx::cook
             std::vector<hlslpp::float4> weights_0;
 
 		    std::vector<u32> indices;
+
+            // Filled by BuildMeshlets. indices stays valid alongside these.
+            std::vector<Meshlet> meshlets;
+            std::vector<u32>     meshlet_vertices;  // Index into the vertex streams
+            std::vector<u8>      meshlet_triangles; // Three per triangle, each local to the meshlet's vertices
 
             std::string material_name;
 

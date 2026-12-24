@@ -1,7 +1,7 @@
 // PhxCook: offline cook for the asset pipeline (Docs/asset-pipeline-kits-levels-components.md).
 // Tools/Pipeline/phx_build.py decides what is stale and runs this once per kit or level:
 //
-//   PhxCook kit   -cook_in=<name>.kit.glb -cook_manifest=<name>.kit.manifest.json -cook_out=<dir>
+//   PhxCook kit   -cook_in=<name>.kit.glb -cook_manifest=<name>.kit.manifest.json -cook_out=<dir> [-cook_platform=desktop]
 //   PhxCook level -cook_in=<name>.level.json -cook_kits=<dir> -cook_out=<dir>
 //
 // The exit code is what phx_build.py checks: 0 means cooked. Anything else
@@ -28,6 +28,7 @@ PHX_CVAR_STRING(cook_in,       "", "Input file: <name>.kit.glb for 'kit', <name>
 PHX_CVAR_STRING(cook_manifest, "", "Kit manifest (<name>.kit.manifest.json). Used by 'kit' only");
 PHX_CVAR_STRING(cook_kits,     "", "Directory of cooked kit tables that a level resolves piece names against. Used by 'level' only");
 PHX_CVAR_STRING(cook_out,      "", "Output directory for cooked files");
+PHX_CVAR_STRING(cook_platform, "desktop", "Target platform profile. Used by 'kit' only");
 
 namespace
 {
@@ -62,7 +63,7 @@ namespace
     {
         std::fprintf(stderr,
             "usage:\n"
-            "  PhxCook kit   -cook_in=<kit.glb> -cook_manifest=<kit.manifest.json> -cook_out=<dir>\n"
+            "  PhxCook kit   -cook_in=<kit.glb> -cook_manifest=<kit.manifest.json> -cook_out=<dir> [-cook_platform=desktop]\n"
             "  PhxCook level -cook_in=<level.json> -cook_kits=<dir> -cook_out=<dir>\n");
     }
 
@@ -92,6 +93,7 @@ namespace
             .glb_path       = CVar_cook_in.Get(),
             .manifest_path  = CVar_cook_manifest.Get(),
             .out_dir        = CVar_cook_out.Get(),
+            .platform       = CVar_cook_platform.Get(),
         };
 
         return cook::CookKit(args) ? Exit_Success : Exit_CookFailed;
