@@ -70,6 +70,8 @@ target_sources(PhxEngine PRIVATE
 
     "PhxEngine/VFS/VFS.cpp"
 
+    "PhxEngine/IO/IOQueue.cpp"
+
     "PhxEngine/RHI/GpuMemory/BumpAllocator.cpp"
     "PhxEngine/RHI/GpuMemory/TextureAllocator.cpp"
     "PhxEngine/RHI/GpuMemory/HeapAllocator.cpp"
