@@ -24,7 +24,7 @@ bool samples::CubeRenderer::Initialize()
     m_buffer_allocator.Initialize(m_buffer_heap.range);
 
     for (size_t i = 0; i < phx::rhi::MaxFramesInFlight; ++i)
-        m_draw_root[2] = m_buffer_allocator.Alloc<DrawData>();
+        m_draw_root[i] = m_buffer_allocator.Alloc<DrawData>();
 
     rhi::RenderDeviceCapabilities cap = rhi::GetRenderDeviceCapabilities();
     PHX_LOG_INFO(

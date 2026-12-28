@@ -222,6 +222,9 @@ void phx::Runtime::Run()
         
         s_frame_idx ^= 1;
         s_frame_count++;
+
+        if (s_frame_count >= s_max_frames)
+            RequestExit();
     }
 }
 
@@ -251,4 +254,9 @@ void phx::Runtime::Shutdown()
 void phx::Runtime::RequestExit()
 {
     s_running = false;
+}
+
+bool phx::Runtime::IsHeadless()
+{
+    return s_headless;
 }

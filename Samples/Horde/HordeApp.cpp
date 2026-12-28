@@ -42,11 +42,15 @@ void horde::HordeApp::OnInit()
     VFS::Mount("assets://", PHX_ASSET_SOURCE_DIR);
     VFS::Mount("assets_core://", PHX_ASSET_CORE_SOURCE_DIR);
 
-    PHX_LOG_INFO(Log::Channels::App, "Initializing Renderer");
-    if (!m_renderer.Initialize())
+    // Headless still builds and updates the world, it just never draws it.
+    if (!Runtime::IsHeadless())
     {
-        PHX_LOG_ERROR(Log::Channels::App, "HordeRenderer::Initialize failed");
-        return;
+        PHX_LOG_INFO(Log::Channels::App, "Initializing Renderer");
+        if (!m_renderer.Initialize())
+        {
+            PHX_LOG_ERROR(Log::Channels::App, "HordeRenderer::Initialize failed");
+            return;
+        }
     }
 
     if (CVar_use_debug_level.Get())
@@ -63,11 +67,15 @@ void horde::HordeApp::OnInit()
 
 void horde::HordeApp::OnShutdown()
 {
-    m_renderer.Shutdown();
+    if (!Runtime::IsHeadless())
+        m_renderer.Shutdown();
 }
 
 void horde::HordeApp::FramePreRender(phx::Jobs::Barrier& /*frame_barrier*/)
 {
+    if (Runtime::IsHeadless())
+        return;
+
     m_frame_data = phx::Memory::FrameNew<FrameData>();
 
     // include Build Views
@@ -82,6 +90,9 @@ void horde::HordeApp::FrameUpdate(float dt, phx::Jobs::Barrier& /*frame_barrier*
 
 void horde::HordeApp::FrameRender(phx::Jobs::Barrier& /*frame_barrier*/)
 {
+    if (Runtime::IsHeadless())
+        return;
+
     m_renderer.Render(*m_frame_data);
 }
 

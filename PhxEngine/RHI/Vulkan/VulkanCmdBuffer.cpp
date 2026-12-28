@@ -290,7 +290,16 @@ void rhi::CmdBeginRenderPass(
         ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
         : VK_IMAGE_LAYOUT_UNDEFINED;
 
-    TransitionToGeneral(vk_cmd, viewport_impl->GetCurrentImage(), VK_IMAGE_ASPECT_COLOR_BIT, old_layout);
+    // Same stage SubmitAndPresent waits on the acquire semaphore with, so the
+    // transition can't start before the image has been acquired.
+    TransitionToGeneral(
+        vk_cmd,
+        viewport_impl->GetCurrentImage(),
+        VK_IMAGE_ASPECT_COLOR_BIT,
+        old_layout,
+        1,
+        1,
+        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
     viewport_impl->vk_image_layout_initialized[image_index] = true;
 
     VkImageView ds_view = VK_NULL_HANDLE;

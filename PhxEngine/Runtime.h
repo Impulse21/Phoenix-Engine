@@ -19,6 +19,9 @@ namespace phx
         void Shutdown();
 
         void RequestExit();
+
+        // No window or RHI. Fixed once Initialize has run.
+        [[nodiscard]] bool IsHeadless();
         
     }
 }

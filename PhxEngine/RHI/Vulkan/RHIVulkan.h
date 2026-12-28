@@ -292,13 +292,16 @@ namespace phx::rhi::vulkan
     // once on first use. `old_layout` is UNDEFINED the very first time an
     // image is touched, or whatever non-GENERAL layout an outside consumer
     // (the WSI present engine, for swapchain images) last left it in.
+    // `src_stage` is the stage the image becomes available at: for a swapchain
+    // image, the one that waits on the acquire semaphore.
     inline void TransitionToGeneral(
         VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, VkImageLayout old_layout,
-        u32 level_count = 1, u32 layer_count = 1)
+        u32 level_count = 1, u32 layer_count = 1,
+        VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT)
     {
         VkImageMemoryBarrier2 barrier = {
             .sType         = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask  = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+            .srcStageMask  = src_stage,
             .srcAccessMask = VK_ACCESS_2_NONE,
             .dstStageMask  = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
             .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,

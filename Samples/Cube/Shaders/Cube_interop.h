@@ -40,8 +40,8 @@ struct Vertex
 
 struct DrawData
 {
+    float4x4  mvp;       // First, so C++ and Slang agree on its offset
     Vertex*   vertices;
-    float4x4  mvp;
     uint      texture;
     uint      sampler;
 };
