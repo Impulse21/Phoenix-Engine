@@ -101,6 +101,8 @@ namespace phx::rhi
     [[nodiscard]] CommandBuffer BeginCommandRecording(CommandQueueType type = CommandQueueType::Graphics);
 
     // -- Command Submission
+    // Uploads (CommandQueueType::Copy) can be recorded and submitted from any
+    // thread; record each command buffer on one thread at a time.
     [[nodiscard]] UploadTicket SubmitUpload(CommandBuffer cmd);
     void WaitForUpload(UploadTicket ticket);
     
@@ -127,6 +129,7 @@ namespace phx::rhi
     // -- Cmd Copy ---
     void CmdCopyMemory(CommandBuffer cmd, GpuRange src, GpuRange desc);
     void CmdCopyMemoryToTexture(CommandBuffer cmd, GpuRange src, TextureHandle dest, const TexturCopyDesc& copy_desc);
+    void CmdCopyTextureToMemory(CommandBuffer cmd, TextureHandle src, GpuRange dest, const TexturCopyDesc& copy_desc);
 
 
     // -- Draw & Binding ---

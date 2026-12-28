@@ -13,6 +13,9 @@
 //
 // Every function can be called from any thread, including from inside a callback,
 // except Initialize and Shutdown.
+//
+// Optional: the app starts it, typically in OnInit after mounting, and must shut it
+// down before freeing the staging buffer or anything a request writes to.
 namespace phx::IO
 {
     struct File;
@@ -32,15 +35,17 @@ namespace phx::IO
 
     struct IODesc
     {
-        // Only needed for GPU destinations. Leave empty to run without an RHI device.
+        // CPU-visible memory GPU destinations are copied through, used only by the queue
+        // until Shutdown. A texture mip can take at most half of it.
+        // Leave empty to run without an RHI device, then only MemoryDest works.
         rhi::GpuCpuRange<byte> staging_buffer = {};
     };
 
     // Needs Jobs and VFS.
     void Initialize(IODesc&& io_desc);
 
-    // Finishes the read in progress and cancels the rest. The last callbacks may still
-    // be running as jobs when this returns; follow with Jobs::Wait() if that matters.
+    // Finishes the read and GPU copies in progress and cancels the rest. Waits for all jobs, so every
+    // callback has run when this returns. Don't call it from a job.
     void Shutdown();
 
     // Mount everything before loading starts, the VFS mount table has no lock.
@@ -58,14 +63,19 @@ namespace phx::IO
         void* ptr = nullptr;
     };
 
+    // GPU destinations report Success once the GPU has finished the copy, so the
+    // callback can hand the data straight to a frame.
     struct GpuBufferDest
     {
         rhi::GpuRange range;
     };
 
+    // One mip per request, tightly packed unless `region` says otherwise. It has to
+    // fit in half of the staging buffer.
     struct GpuTextureDest
     {
-        rhi::TextureHandle handle;
+        rhi::TextureHandle  handle;
+        rhi::TexturCopyDesc region = {};
     };
 
     using Destination = std::variant<MemoryDest, GpuBufferDest, GpuTextureDest>;

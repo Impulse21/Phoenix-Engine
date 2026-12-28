@@ -11,7 +11,6 @@
 #include <PhxEngine/Core/Profile.h>
 
 #include <PhxEngine/VFS/VFS.h>
-#include <PhxEngine/IO/IOQueue.h>
 
 #include <PhxEngine/Memory/Memory.h>
 #include <PhxEngine/Memory/MemoryHelpers.h>
@@ -141,8 +140,6 @@ void phx::Runtime::Initialize(IApplication* app, Span<char*> args)
         }
     }
 
-    IO::Initialize({});
-
     s_max_frames = CVar_max_frames.Get();
     if (s_max_frames == 0)
         s_max_frames = ~s_max_frames;
@@ -233,7 +230,6 @@ void phx::Runtime::Shutdown()
     PHX_PROFILE_SCOPE
     PHX_LOG_INFO(Log::Channels::Engine, "Shutting down PhxEngine");
 
-    IO::Shutdown();
     Jobs::Wait();
 
     s_app->OnShutdown();

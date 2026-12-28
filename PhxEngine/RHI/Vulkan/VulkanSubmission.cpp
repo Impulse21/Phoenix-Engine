@@ -220,11 +220,13 @@ bool phx::rhi::SubmitAndPresent(Span<CommandBuffer> cmds)
 
 UploadTicket phx::rhi::SubmitUpload(CommandBuffer cmd)
 {
-    PHX_ASSERT(Thread::IsMainThread());
     PHX_ASSERT(cmd.IsValid());
 
     VkCommandBuffer vk_cmd = vulkan::ToVkCommandBuffer(cmd);
     vkEndCommandBuffer(vk_cmd);
+
+    // Held across the submit so tickets signal in order.
+    std::scoped_lock lock(g_context.upload_mutex);
 
     const u64 ticket = ++g_context.upload_submit_count;
 
@@ -251,19 +253,14 @@ UploadTicket phx::rhi::SubmitUpload(CommandBuffer cmd)
     vulkan_check(
         vkQueueSubmit2(g_context.vk_transfer_queue, 1, &submit_info, VK_NULL_HANDLE));
 
-    // Free this command buffer once its ticket is confirmed done — deferred,
-    // never blocks SubmitUpload itself.
-    g_context.upload_deferred_queue.EnqueueDelete({
-        .frame = ticket,
-        .deferred_func = [vk_cmd]() {
-            vkFreeCommandBuffers(g_context.vk_device, g_context.vk_upload_cmd_pool, 1, &vk_cmd);
+    for (UploadCmdState& upload_cmd : g_context.upload_cmds)
+    {
+        if (upload_cmd.vk_cmd_buffer == vk_cmd)
+        {
+            upload_cmd.ticket       = ticket;
+            upload_cmd.is_recording = false;
         }
-    });
-
-    // Opportunistic non-blocking reclaim of anything already complete.
-    u64 completed = 0;
-    vkGetSemaphoreCounterValue(g_context.vk_device, g_context.vk_upload_timeline_sem, &completed);
-    g_context.upload_deferred_queue.Flush(completed + 1); // see WaitForUpload for the "+1" boundary
+    }
 
     return ticket;
 }
@@ -297,11 +294,6 @@ void phx::rhi::WaitForUpload(UploadTicket ticket)
 
     vulkan_check(
         vkWaitSemaphores(g_context.vk_device, &wait_info, UINT64_MAX));
-
-    // DeferredCallbackQueue<0>::Flush frees items with `frame < completed_frame`
-    // — pass ticket+1 so the item enqueued with `.frame = ticket` itself is
-    // included (it's now provably done, since we just waited on it).
-    g_context.upload_deferred_queue.Flush(ticket + 1);
 }
 
 void phx::rhi::DeferUntilGpuComplete(DeferCallbackFn deferCallback)

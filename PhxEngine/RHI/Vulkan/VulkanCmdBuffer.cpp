@@ -95,29 +95,58 @@ namespace
 
 
 
+// Reuses a finished upload's pool and command buffer, or creates a new pair.
+static VkCommandBuffer AcquireUploadCmdBuffer()
+{
+    std::scoped_lock lock(g_context.upload_mutex);
+
+    u64 completed = 0;
+    vulkan_check(
+        vkGetSemaphoreCounterValue(g_context.vk_device, g_context.vk_upload_timeline_sem, &completed));
+
+    for (UploadCmdState& upload_cmd : g_context.upload_cmds)
+    {
+        if (upload_cmd.is_recording || upload_cmd.ticket > completed)
+            continue;
+
+        vulkan_check(
+            vkResetCommandPool(g_context.vk_device, upload_cmd.vk_cmd_pool, 0));
+        upload_cmd.is_recording = true;
+        return upload_cmd.vk_cmd_buffer;
+    }
+
+    UploadCmdState upload_cmd = { .is_recording = true };
+
+    VkCommandPoolCreateInfo cmd_pool_ci = {
+        .sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .pNext            = nullptr,
+        .flags            = 0,
+        .queueFamilyIndex = g_context.queue_family_indices.async_transfer_family.value(),
+    };
+    vulkan_check(
+        vkCreateCommandPool(g_context.vk_device, &cmd_pool_ci, nullptr, &upload_cmd.vk_cmd_pool));
+
+    VkCommandBufferAllocateInfo cmd_alloc_info = {
+        .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .pNext              = nullptr,
+        .commandPool        = upload_cmd.vk_cmd_pool,
+        .level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        .commandBufferCount = 1,
+    };
+    vulkan_check(
+        vkAllocateCommandBuffers(g_context.vk_device, &cmd_alloc_info, &upload_cmd.vk_cmd_buffer));
+
+    g_context.upload_cmds.push_back(upload_cmd);
+    return upload_cmd.vk_cmd_buffer;
+}
+
 CommandBuffer rhi::BeginCommandRecording(CommandQueueType type)
 {
     if (type == CommandQueueType::Copy)
     {
-        // Currently only supports the main thread.
-        // This will need to be fixed as we will eventually have an IOQueue class.
-        PHX_ASSERT(Thread::IsMainThread());
-
         // Deliberately not part of frame_ctx[] — its lifecycle is driven by
-        // upload ticket completion (see SubmitUpload), not BeginFrame. Every
-        // call allocates a fresh command buffer; SubmitUpload frees it once
-        // the GPU work it recorded has completed.
-        VkCommandBufferAllocateInfo cmd_alloc_info = {
-            .sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            .pNext              = nullptr,
-            .commandPool        = g_context.vk_upload_cmd_pool,
-            .level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-            .commandBufferCount = 1,
-        };
-
-        VkCommandBuffer vk_cmd_buffer = VK_NULL_HANDLE;
-        vulkan_check(
-            vkAllocateCommandBuffers(g_context.vk_device, &cmd_alloc_info, &vk_cmd_buffer));
+        // upload ticket completion (see SubmitUpload), not BeginFrame.
+        VkCommandBuffer vk_cmd_buffer = AcquireUploadCmdBuffer();
 
         VkCommandBufferBeginInfo cmd_buffer_bi = {
             .sType            = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -534,6 +563,46 @@ void rhi::CmdBarrier(
 }
 
 
+// The memory <-> texture region both copy directions use.
+static VkDeviceMemoryImageCopyKHR ToVkMemoryImageCopy(
+    const VulkanTexture& texture, GpuRange memory, const TexturCopyDesc& copy_desc)
+{
+    const Format format = texture.format;
+    const u32 block_dim = GetFormatBlockDim(format);
+    const u64 bytes_per_block = GetFormatBytesPerBlock(format);
+    const u64 row_pitch_bytes = copy_desc.row_pitch_bytes != 0
+        ? copy_desc.row_pitch_bytes
+        : GetRowPitch(format, copy_desc.extent.width);
+
+    const u32 row_length_texels = copy_desc.row_pitch_bytes == 0
+        ? 0
+        : static_cast<u32>(copy_desc.row_pitch_bytes / bytes_per_block * block_dim);
+
+    const u32 image_height_texels = copy_desc.slice_pitch_bytes == 0
+        ? 0
+        : static_cast<u32>(copy_desc.slice_pitch_bytes / row_pitch_bytes * block_dim);
+
+    return {
+        .sType = VK_STRUCTURE_TYPE_DEVICE_MEMORY_IMAGE_COPY_KHR,
+        .addressRange = {
+            .address = static_cast<VkDeviceAddress>(reinterpret_cast<uptr>(memory.gpu)),
+            .size = memory.size
+        },
+        .addressFlags = k_address_flags,
+        .addressRowLength   = row_length_texels,
+        .addressImageHeight = image_height_texels,
+        .imageSubresource = {
+            .aspectMask     = GetAspectFlags(texture.vk_format),
+            .mipLevel       = copy_desc.mip_level,
+            .baseArrayLayer = copy_desc.base_slice,
+            .layerCount     = copy_desc.slice_count == 0 ? VK_REMAINING_ARRAY_LAYERS : copy_desc.slice_count,
+        },
+        .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+        .imageOffset = { copy_desc.offset.x, copy_desc.offset.y, copy_desc.offset.z },
+        .imageExtent = { copy_desc.extent.width, copy_desc.extent.height, copy_desc.extent.depth },
+    };
+}
+
 void rhi::CmdCopyMemoryToTexture(CommandBuffer cmd, GpuRange src, TextureHandle dest, const TexturCopyDesc& copy_desc)
 {
     PHX_ASSERT(cmd.IsValid());
@@ -549,41 +618,7 @@ void rhi::CmdCopyMemoryToTexture(CommandBuffer cmd, GpuRange src, TextureHandle 
         dst_texture_impl->layout_initialized = true;
     }
 
-    const Format format = dst_texture_impl->format;
-    const u32 block_dim = GetFormatBlockDim(format);
-    const u64 bytes_per_block = GetFormatBytesPerBlock(format);
-    const u64 row_pitch_bytes = copy_desc.row_pitch_bytes != 0
-        ? copy_desc.row_pitch_bytes
-        : GetRowPitch(format, copy_desc.extent.width);
-
-    const u32 row_length_texels = copy_desc.row_pitch_bytes == 0
-        ? 0
-        : static_cast<u32>(copy_desc.row_pitch_bytes / bytes_per_block * block_dim);
-
-    const u32 image_height_texels = copy_desc.slice_pitch_bytes == 0
-        ? 0
-        : static_cast<u32>(copy_desc.slice_pitch_bytes / row_pitch_bytes * block_dim);
-
-    const VkDeviceMemoryImageCopyKHR vk_region = {
-        .sType = VK_STRUCTURE_TYPE_DEVICE_MEMORY_IMAGE_COPY_KHR,
-        .addressRange = {
-            .address = static_cast<VkDeviceAddress>(reinterpret_cast<uptr>(src.gpu)),
-            .size = src.size
-        },
-        .addressFlags = k_address_flags,
-        .addressRowLength   = row_length_texels,
-        .addressImageHeight = image_height_texels,
-        .imageSubresource = {
-            .aspectMask     = GetAspectFlags(dst_texture_impl->vk_format),
-            .mipLevel       = copy_desc.mip_level,
-            .baseArrayLayer = copy_desc.base_slice,
-            .layerCount     = copy_desc.slice_count == 0 ? VK_REMAINING_ARRAY_LAYERS : copy_desc.slice_count,
-        },
-        .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-        .imageOffset = { copy_desc.offset.x, copy_desc.offset.y, copy_desc.offset.z },
-        .imageExtent = { copy_desc.extent.width, copy_desc.extent.height, copy_desc.extent.depth },
-    };
-
+    const VkDeviceMemoryImageCopyKHR vk_region = ToVkMemoryImageCopy(*dst_texture_impl, src, copy_desc);
     const VkCopyDeviceMemoryImageInfoKHR vk_info = {
         .sType = VK_STRUCTURE_TYPE_COPY_DEVICE_MEMORY_IMAGE_INFO_KHR,
         .image = dst_texture_impl->vk_image,
@@ -592,6 +627,24 @@ void rhi::CmdCopyMemoryToTexture(CommandBuffer cmd, GpuRange src, TextureHandle 
     };
 
     vkCmdCopyMemoryToImageKHR(vulkan::ToVkCommandBuffer(cmd), &vk_info);
+}
+
+void rhi::CmdCopyTextureToMemory(CommandBuffer cmd, TextureHandle src, GpuRange dest, const TexturCopyDesc& copy_desc)
+{
+    PHX_ASSERT(cmd.IsValid());
+    const VulkanTexture* src_texture_impl = g_context.pool_textures.Get(src);
+    PHX_ASSERT(src_texture_impl && src_texture_impl->layout_initialized);
+
+    const VkDeviceMemoryImageCopyKHR vk_region = ToVkMemoryImageCopy(*src_texture_impl, dest, copy_desc);
+
+    const VkCopyDeviceMemoryImageInfoKHR vk_info = {
+        .sType = VK_STRUCTURE_TYPE_COPY_DEVICE_MEMORY_IMAGE_INFO_KHR,
+        .image = src_texture_impl->vk_image,
+        .regionCount = 1,
+        .pRegions = &vk_region,
+    };
+
+    vkCmdCopyImageToMemoryKHR(vulkan::ToVkCommandBuffer(cmd), &vk_info);
 }
 
 void rhi::CmdCopyMemory(CommandBuffer cmd, GpuRange src, GpuRange dest)

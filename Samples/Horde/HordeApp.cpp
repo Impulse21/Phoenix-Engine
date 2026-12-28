@@ -3,6 +3,7 @@
 #include <PhxEngine/Core/PhxDefines.h>
 #include <PhxEngine/Core/Log.h>
 #include <PhxEngine/Core/CVar.h>
+#include <PhxEngine/IO/IOQueue.h>
 #include <PhxEngine/RHI/RHI.h>
 #include <PhxEngine/VFS/VFS.h>
 
@@ -53,6 +54,9 @@ void horde::HordeApp::OnInit()
         }
     }
 
+    // Headless has no staging heap, so the range is empty and only memory reads work.
+    IO::Initialize({ .staging_buffer = m_renderer.GetIoStagingRange() });
+
     if (CVar_use_debug_level.Get())
     {
         PHX_LOG_INFO(Log::Channels::App, "Buildinging primitives test");
@@ -67,6 +71,9 @@ void horde::HordeApp::OnInit()
 
 void horde::HordeApp::OnShutdown()
 {
+    // Before the renderer, which owns the staging heap.
+    IO::Shutdown();
+
     if (!Runtime::IsHeadless())
         m_renderer.Shutdown();
 }

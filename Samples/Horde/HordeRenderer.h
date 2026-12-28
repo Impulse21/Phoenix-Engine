@@ -54,6 +54,9 @@ namespace horde
 
         void Render(const FrameData& frame_data);
 
+        // For the IO queue, which must be shut down before the renderer.
+        [[nodiscard]] phx::rhi::GpuCpuRange<byte> GetIoStagingRange() const { return m_io_staging_heap.range; }
+
     private:
         phx::rhi::PipelineStateHandle CreatePso(phx::Span<phx::rhi::ShaderStageInfo> shader_tages) const;
 
@@ -110,6 +113,7 @@ namespace horde
         phx::rhi::GpuHeap m_texture_descriptor_heap;
         phx::rhi::GpuHeap m_sampler_descriptor_heap;
         phx::rhi::GpuHeap m_rebar_heap;
+        phx::rhi::GpuHeap m_io_staging_heap;
 
         // host and device visible heap
         phx::renderer::GpuFrameRing m_gpu_frame_ring;

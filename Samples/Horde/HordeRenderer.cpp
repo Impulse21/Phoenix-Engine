@@ -42,6 +42,7 @@ namespace
 
     constexpr u64 k_rebar_heap_size = 20_MB;
     constexpr u64 k_per_frame_size = 1_MB;
+    constexpr u64 k_io_staging_size = 64_MB;
 
     /*
         colour: 1920×1080×8 ≈ 15.82 MB
@@ -70,6 +71,9 @@ bool horde::HordeRenderer::Initialize() noexcept
     // -- Create allocations required for rendering ---
     PHX_LOG_INFO(k_log, "Allocating rebar heap size {0} MB", PhxBytesToMB(k_rebar_heap_size));
     m_rebar_heap = rhi::AllocateGpuHeap(k_rebar_heap_size, GpuMemoryType::CpuVisible);
+
+    PHX_LOG_INFO(k_log, "Allocating IO staging heap size {0} MB", PhxBytesToMB(k_io_staging_size));
+    m_io_staging_heap = rhi::AllocateGpuHeap(k_io_staging_size, GpuMemoryType::Upload);
 
     // -- Carve up the heap for upload and temp frame data
 
@@ -227,6 +231,7 @@ void horde::HordeRenderer::Shutdown()
         
         m_texture_allocator.Shutdown();
         rhi::DestroyGpuHeap(m_rebar_heap);
+        rhi::DestroyGpuHeap(m_io_staging_heap);
         rhi::DestroyGpuHeap(m_sampler_descriptor_heap);
         rhi::DestroyGpuHeap(m_texture_descriptor_heap);
         rhi::DestroyTextureHeap(m_texture_heap);

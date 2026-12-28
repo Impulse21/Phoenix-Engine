@@ -13,6 +13,7 @@
 #include <volk.h>
 #include <vk_mem_alloc.h>
 
+#include <bit>
 #include <thread>
 #include <map>
 
@@ -168,21 +169,6 @@ bool phx::rhi::Initialize(const InitParam& params)
         }
     }
 
-    // Upload/transfer command pool — deliberately not part of frame_ctx[];
-    // its lifecycle is driven by upload ticket completion, not BeginFrame.
-    VkCommandPoolCreateInfo upload_cmd_pool_ci = {
-        .sType            = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-        .pNext            = nullptr,
-        .flags            = 0,
-        .queueFamilyIndex = g_context.queue_family_indices.async_transfer_family.value(),
-    };
-    vulkan_check(
-        vkCreateCommandPool(
-            g_context.vk_device,
-            &upload_cmd_pool_ci,
-            nullptr,
-            &g_context.vk_upload_cmd_pool));
-
     vulkan::InitializeViewport(params.viewport);
 
     return true;
@@ -211,7 +197,10 @@ void phx::rhi::Shutdown()
 
     // vkDeviceWaitIdle above already guarantees all outstanding upload work
     // (and everything else) is complete — safe to destroy unconditionally.
-    vkDestroyCommandPool(g_context.vk_device, g_context.vk_upload_cmd_pool, nullptr);
+    for (const UploadCmdState& upload_cmd : g_context.upload_cmds)
+        vkDestroyCommandPool(g_context.vk_device, upload_cmd.vk_cmd_pool, nullptr);
+    g_context.upload_cmds.clear();
+    g_context.upload_submit_count = 0;
     vkDestroySemaphore(g_context.vk_device, g_context.vk_upload_timeline_sem, nullptr);
 
     ShutdownResourcePools();
@@ -534,6 +523,24 @@ static bool GpuMeetsRequirements(VkPhysicalDevice gpu, const VkPhysicalDevicePro
     return true;
 }
 
+// The family that supports `required` and the least else. Dedicated families
+// advertise fewer capabilities than general ones, e.g. copy vs video or graphics.
+static std::optional<u32> FindMostSpecialisedFamily(const std::vector<VkQueueFamilyProperties>& families, VkQueueFlags required)
+{
+    std::optional<u32> best = std::nullopt;
+    for (u32 i = 0; i < (u32)families.size(); ++i)
+    {
+        const VkQueueFlags flags = families[i].queueFlags;
+        if ((flags & required) != required)
+            continue;
+
+        if (!best || std::popcount(flags) < std::popcount(families[*best].queueFlags))
+            best = i;
+    }
+
+    return best;
+}
+
 QueueFamilyIndices FindQueueFamilies(VkPhysicalDevice gpu)
 {
     PHX_ASSERT(gpu != VK_NULL_HANDLE);
@@ -554,17 +561,10 @@ QueueFamilyIndices FindQueueFamilies(VkPhysicalDevice gpu)
         {
             queue_family_indices.graphics_family = i;
         }
-
-        if (flags & VK_QUEUE_COMPUTE_BIT)
-        {
-            queue_family_indices.async_compute_family = i;
-        }
-
-        if (flags & VK_QUEUE_TRANSFER_BIT)
-        {
-            queue_family_indices.async_transfer_family = i;
-        }
     }
+
+    queue_family_indices.async_compute_family  = FindMostSpecialisedFamily(families, VK_QUEUE_COMPUTE_BIT);
+    queue_family_indices.async_transfer_family = FindMostSpecialisedFamily(families, VK_QUEUE_TRANSFER_BIT);
 
     // Fallbacks — resolved here so callers always get valid indices.
     // Logged at INFO so it's visible when running on integrated hardware.
@@ -928,10 +928,25 @@ static bool InitializeVkDevice(VulkanContext& context)
     volkLoadDevice(context.vk_device);
 
     const QueueFamilyIndices& queue_families = context.queue_family_indices;
+    PHX_LOG_INFO(
+        Log::Channels::RHI,
+        "Queue families: graphics {}, async compute {}, copy {}",
+        queue_families.graphics_family.value(),
+        queue_families.async_compute_family.value(),
+        queue_families.async_transfer_family.value());
+
     vkGetDeviceQueue(context.vk_device, queue_families.graphics_family.value(), 0, &context.vk_gfx_queue);
     vkGetDeviceQueue(context.vk_device, queue_families.graphics_family.value(), 0, &context.vk_present_queue);
     vkGetDeviceQueue(context.vk_device, queue_families.async_compute_family.value(), 0, &context.vk_compute_queue);
     vkGetDeviceQueue(context.vk_device, queue_families.async_transfer_family.value(), 0, &context.vk_transfer_queue);
+
+    // Uploads submit from other threads without locking against the frame submit.
+    if (context.vk_transfer_queue == context.vk_gfx_queue)
+    {
+        PHX_LOG_ERROR(
+            Log::Channels::RHI,
+            "Copy and graphics share one queue on this GPU. Uploads from other threads will race with SubmitAndPresent");
+    }
 
     VmaVulkanFunctions vma_functions
     {

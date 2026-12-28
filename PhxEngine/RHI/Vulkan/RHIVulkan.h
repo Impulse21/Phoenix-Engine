@@ -140,7 +140,9 @@
 #include "RHIVulkanResources.h"
 #include "DeferredCallbackQueue.h"
 
+#include <array>
 #include <atomic>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -171,6 +173,18 @@ namespace phx::rhi::vulkan
                 async_transfer_family.value() != graphics_family.value() &&
                 async_transfer_family.value() != async_compute_family.value();
         }
+
+        // Every distinct family, for resources shared between queues. Returns the count.
+        u32 GetDistinct(std::array<u32, 3>& out_families) const
+        {
+            u32 count = 0;
+            out_families[count++] = graphics_family.value();
+            if (HasAsyncCompute())
+                out_families[count++] = async_compute_family.value();
+            if (HasAsyncTransfer())
+                out_families[count++] = async_transfer_family.value();
+            return count;
+        }
     };
 
     struct ThreadCmdState
@@ -178,6 +192,16 @@ namespace phx::rhi::vulkan
         VkCommandPool       vk_cmd_buffer_pool = VK_NULL_HANDLE;
         VkCommandBuffer     vk_cmd_buffers[k_max_raw_per_frame] = {};
         u32                 cmd_in_use = 0;
+    };
+
+    // One upload being recorded or run. Each has its own pool because recording
+    // uses the pool too, so threads can't share one even with a lock.
+    struct UploadCmdState
+    {
+        VkCommandPool   vk_cmd_pool   = VK_NULL_HANDLE;
+        VkCommandBuffer vk_cmd_buffer = VK_NULL_HANDLE;
+        UploadTicket    ticket        = 0;
+        bool            is_recording  = false;
     };
 
     // TODO: Determine if these could be merged with Frame Context
@@ -240,11 +264,13 @@ namespace phx::rhi::vulkan
         // -- Independent upload/transfer submission ---
         // Not part of frame_ctx[] — this queue's cadence is entirely
         // separate from the render loop's BeginFrame/SubmitAndPresent.
-        VkCommandPool   vk_upload_cmd_pool     = VK_NULL_HANDLE;
         VkSemaphore     vk_upload_timeline_sem = VK_NULL_HANDLE;
-        u64             upload_submit_count    = 0;
 
-        DeferredCallbackQueue<0> upload_deferred_queue;
+        // Uploads can come from any thread. Guards the two members below and
+        // submits to vk_transfer_queue, which must happen in ticket order.
+        std::mutex                  upload_mutex;
+        u64                         upload_submit_count = 0;
+        std::vector<UploadCmdState> upload_cmds;    // Reused once their ticket is done
 
         // -- Resource Pools ---
         phx::Pool<Texture, VulkanTexture>                                   pool_textures;

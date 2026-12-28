@@ -123,11 +123,17 @@ namespace
 
         VkDevice vk_device = g_context.vk_device;
 
+        // Uploads write on the transfer queue what the graphics queue then reads.
+        std::array<u32, 3> queue_families = {};
+        const u32 num_queue_families = g_context.queue_family_indices.GetDistinct(queue_families);
+
         VkBufferCreateInfo buffer_info = {
-            .sType       = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .size        = size,
-            .usage       = usage_flags,
-            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+            .sType                 = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size                  = size,
+            .usage                 = usage_flags,
+            .sharingMode           = num_queue_families > 1 ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE,
+            .queueFamilyIndexCount = num_queue_families,
+            .pQueueFamilyIndices   = queue_families.data(),
         };
 
         // -- Create Buffer ---

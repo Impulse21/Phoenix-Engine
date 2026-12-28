@@ -7,8 +7,11 @@
 #include <PhxEngine/Core/Profile.h>
 #include <PhxEngine/Platform/IO.h>
 #include <PhxEngine/Platform/Thread.h>
+#include <PhxEngine/RHI/RHI.h>
+#include <PhxEngine/RHI/GpuMemory/BumpAllocator.h>
 #include <PhxEngine/VFS/VFS.h>
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
@@ -45,6 +48,26 @@ namespace
         bool            is_close = false;   // Only request.file is used
     };
 
+    // Half of the staging buffer, and the copies reading from it. One batch fills
+    // while the GPU works on the other.
+    struct UploadBatch
+    {
+        struct Result
+        {
+            IO::IoCallbackFn callback;
+            IO::Status       status;
+        };
+
+        rhi::GpuBumpAllocator staging;
+        rhi::CommandBuffer    cmd    = {};     // Valid while recording
+        rhi::UploadTicket     ticket = 0;      // Non-zero while the GPU has it
+        std::vector<Result>   results;         // Dispatched when the GPU is done
+    };
+
+    // Only touched by the IO thread while it is running.
+    UploadBatch g_batches[2];
+    u32         g_filling_batch = 0;
+
     std::thread             g_io_thread;
     std::condition_variable g_wake_signal;
 
@@ -61,14 +84,26 @@ static void IoThreadMain();
 static void ProcessRead(const IO::FileRequest& request);
 static void ProcessClose(IO::FileHandle handle);
 static bool ReadToMemory(const IO::File& file, u64 offset, u64 size, void* dest);
+static void ReadToGpu(const IO::File& file, const IO::FileRequest& request);
+static rhi::GpuCpuRange<byte> AllocStaging(u64 size);
+static void SubmitBatch();
+static void FinishBatch(UploadBatch& batch);
+static UploadBatch* GetBatchOnGpu();
 static void DispatchCallback(const IO::IoCallbackFn& callback, IO::Status status);
 
-void phx::IO::Initialize([[maybe_unused]] IODesc&& io_desc)
+void phx::IO::Initialize(IODesc&& io_desc)
 {
     std::scoped_lock lock(g_mutex);
     PHX_ASSERT(!g_is_running);
 
-    // TODO: GPU destinations will stage through io_desc.staging_buffer.
+    const u64 batch_size = (io_desc.staging_buffer.size / 2) & ~(rhi::GpuBumpAllocator::k_alignment - 1);
+    for (u32 i = 0; i < 2; ++i)
+    {
+        g_batches[i] = {};
+        if (batch_size > 0)
+            g_batches[i].staging.Initialize(io_desc.staging_buffer.Slice(i * batch_size, batch_size));
+    }
+    g_filling_batch = 0;
 
     g_files.Initialize(static_cast<u32>(CVar_io_max_open_files.Get()));
     g_open_file_count = 0;
@@ -90,6 +125,9 @@ void phx::IO::Shutdown()
 
     g_wake_signal.notify_all();
     g_io_thread.join();
+
+    // The last callbacks. Not under the lock, they can call back into the queue.
+    Jobs::Wait();
 
     std::scoped_lock lock(g_mutex);
     if (g_open_file_count > 0)
@@ -199,16 +237,27 @@ void IoThreadMain()
     std::vector<QueueEntry> entries;
     while (true)
     {
+        // Nothing left to add to the batch, so don't hold it back.
+        const auto has_uploads = [] { return g_batches[g_filling_batch].cmd.IsValid() || GetBatchOnGpu(); };
+
         entries.clear();
         {
             std::unique_lock lock(g_mutex);
-            g_wake_signal.wait(lock, [] { return !g_is_running || !g_incoming.empty(); });
+            g_wake_signal.wait(lock, [&] { return !g_is_running || !g_incoming.empty() || has_uploads(); });
 
             // Nothing can be added once g_is_running is false, so the queue is drained.
-            if (g_incoming.empty())
+            if (g_incoming.empty() && !has_uploads())
                 return;
 
             std::swap(entries, g_incoming);
+        }
+
+        if (entries.empty())
+        {
+            // Finish one batch at a time, in case more requests have arrived meanwhile.
+            SubmitBatch();
+            FinishBatch(*GetBatchOnGpu());
+            continue;
         }
 
         for (const QueueEntry& entry : entries)
@@ -217,6 +266,11 @@ void IoThreadMain()
                 ProcessClose(entry.request.file);
             else
                 ProcessRead(entry.request);
+
+            // Don't leave finished uploads waiting behind a long queue of reads.
+            UploadBatch* batch = GetBatchOnGpu();
+            if (batch && rhi::IsTicketFinished(batch->ticket))
+                FinishBatch(*batch);
         }
     }
 }
@@ -256,8 +310,8 @@ void ProcessRead(const IO::FileRequest& request)
     }
     else
     {
-        // TODO: read into the staging buffer, then copy on the GPU.
-        PHX_LOG_ERROR(k_log, "Can't read '{}': GPU destinations are not supported yet", file->path);
+        ReadToGpu(*file, request);
+        return;     // Dispatches the callback itself.
     }
 
     DispatchCallback(request.callback_fn, success ? IO::Status::Success : IO::Status::Failed);
@@ -299,6 +353,123 @@ bool ReadToMemory(const IO::File& file, u64 offset, u64 size, void* dest)
     }
 
     return true;
+}
+
+void ReadToGpu(const IO::File& file, const IO::FileRequest& request)
+{
+    const auto* buffer  = std::get_if<IO::GpuBufferDest>(&request.dest);
+    const auto* texture = std::get_if<IO::GpuTextureDest>(&request.dest);
+    const u64 batch_size = g_batches[0].staging.Capacity();
+
+    const char* error = nullptr;
+    if (batch_size == 0)
+        error = "GPU destinations need a staging buffer";
+    else if (buffer && (!buffer->range.gpu || request.size > buffer->range.size))
+        error = "it does not fit in the destination buffer";
+    else if (texture && !texture->handle.IsValid())
+        error = "the destination texture is invalid";
+    else if (texture && request.size > batch_size)
+        error = "the mip is larger than half of the staging buffer";
+
+    if (error)
+    {
+        PHX_LOG_ERROR(k_log, "Can't read {} bytes of '{}': {}", request.size, file.path, error);
+        DispatchCallback(request.callback_fn, IO::Status::Failed);
+        return;
+    }
+
+    // A texture always fits in one piece, a buffer can take several batches.
+    bool success = true;
+    for (u64 done = 0; success && done < request.size;)
+    {
+        const u64 piece_size = std::min(request.size - done, batch_size);
+        const rhi::GpuCpuRange<byte> staging = AllocStaging(piece_size);
+
+        success = ReadToMemory(file, request.offset + done, piece_size, staging.cpu);
+        if (success)
+        {
+            const rhi::CommandBuffer cmd = g_batches[g_filling_batch].cmd;
+            if (texture)
+                rhi::CmdCopyMemoryToTexture(cmd, { staging.gpu, piece_size }, texture->handle, texture->region);
+            else
+                rhi::CmdCopyMemory(cmd, { staging.gpu, piece_size }, { OffsetPointer(static_cast<byte*>(buffer->range.gpu), done), piece_size });
+        }
+        done += piece_size;
+    }
+
+    if (request.size == 0)
+    {
+        DispatchCallback(request.callback_fn, IO::Status::Success);
+        return;
+    }
+
+    // Even a failure waits for the batch: earlier pieces may still be copying, and the
+    // caller can free the destination as soon as the callback runs.
+    g_batches[g_filling_batch].results.push_back({ request.callback_fn, success ? IO::Status::Success : IO::Status::Failed });
+}
+
+// Space in the filling batch, moving on to the other one if there isn't enough.
+// `size` must fit in an empty batch. The batch is always recording afterwards.
+rhi::GpuCpuRange<byte> AllocStaging(u64 size)
+{
+    rhi::GpuCpuRange<byte> range = {};
+    if (g_batches[g_filling_batch].cmd.IsValid())
+        range = g_batches[g_filling_batch].staging.Alloc(size);
+
+    if (!range.IsValid())
+    {
+        SubmitBatch();
+
+        UploadBatch& batch = g_batches[g_filling_batch];
+        FinishBatch(batch);
+        batch.cmd = rhi::BeginCommandRecording(rhi::CommandQueueType::Copy);
+        range = batch.staging.Alloc(size);
+    }
+
+    PHX_ASSERT(range.IsValid());
+    return range;
+}
+
+// Sends the filling batch to the GPU and starts filling the other. That one may still
+// be on the GPU, so finish it before recording.
+void SubmitBatch()
+{
+    UploadBatch& batch = g_batches[g_filling_batch];
+    if (!batch.cmd.IsValid())
+        return;
+
+    batch.ticket = rhi::SubmitUpload(batch.cmd);
+    batch.cmd = {};
+    g_filling_batch ^= 1;
+}
+
+// Waits for the GPU if it still has the batch, then reports the results.
+void FinishBatch(UploadBatch& batch)
+{
+    if (batch.ticket == 0)
+        return;
+
+    PHX_PROFILE_SCOPE_N("IO Finish Uploads");
+    rhi::WaitForUpload(batch.ticket);
+
+    for (const UploadBatch::Result& result : batch.results)
+        DispatchCallback(result.callback, result.status);
+
+    batch.results.clear();
+    batch.staging.Reset();
+    batch.ticket = 0;
+}
+
+// The oldest batch on the GPU, or null.
+UploadBatch* GetBatchOnGpu()
+{
+    UploadBatch* oldest = nullptr;
+    for (UploadBatch& batch : g_batches)
+    {
+        if (batch.ticket != 0 && (!oldest || batch.ticket < oldest->ticket))
+            oldest = &batch;
+    }
+    return oldest;
 }
 
 // Never call this with g_mutex held: Jobs runs the callback right here if its queues are full.

@@ -428,7 +428,6 @@ namespace
         }
 
         IO::Shutdown();
-        Jobs::Wait();
 
         // No sleeping: every callback must have run by now.
         CHECK(results.Total() == kReads);
@@ -490,7 +489,6 @@ namespace
 
             std::this_thread::sleep_for(std::chrono::microseconds(cycle * 100));
             IO::Shutdown();
-            Jobs::Wait();
 
             for (EndlessReader& reader : readers)
             {

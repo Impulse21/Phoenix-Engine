@@ -74,22 +74,11 @@ namespace
             image_info.usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         }
 
-        const bool are_seperate_queues =
-            g_context.queue_family_indices.HasAsyncCompute() ||
-            g_context.queue_family_indices.HasAsyncTransfer();
-
-        if (are_seperate_queues)
+        const u32 num_queue_families = g_context.queue_family_indices.GetDistinct(queue_family_storage);
+        if (num_queue_families > 1)
         {
-            u32 num_queues = 1;
-            queue_family_storage[0] = g_context.queue_family_indices.graphics_family.value();
-
-            if (g_context.queue_family_indices.HasAsyncCompute())
-                queue_family_storage[num_queues++] = g_context.queue_family_indices.async_compute_family.value();
-            if (g_context.queue_family_indices.HasAsyncTransfer())
-                queue_family_storage[num_queues++] = g_context.queue_family_indices.async_transfer_family.value();
-
             image_info.sharingMode = VK_SHARING_MODE_CONCURRENT;
-            image_info.queueFamilyIndexCount = num_queues;
+            image_info.queueFamilyIndexCount = num_queue_families;
             image_info.pQueueFamilyIndices = queue_family_storage.data();
         }
         else
