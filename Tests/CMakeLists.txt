@@ -1,2 +1,3 @@
 add_subdirectory(JobSystemTest)
 add_subdirectory(AllocatorTest)
+add_subdirectory(IOQueueTest)

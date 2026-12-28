@@ -1,5 +1,8 @@
 #pragma once
 
+#include "PhxDefines.h"
+
+#include <new>
 #include <type_traits>
 #include <utility>
 

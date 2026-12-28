@@ -1,5 +1,6 @@
 #pragma once
 
+#include <PhxEngine/Core/PhxDefines.h>
 #include <PhxEngine/Core/Handle.h>
 #include <PhxEngine/Core/FixedCallable.h>
 
@@ -7,6 +8,11 @@
 
 #include <variant>
 
+// Asynchronous file reads. One IO thread works through requests in the order they
+// were made, and reports each result by submitting the callback as a low priority job.
+//
+// Every function can be called from any thread, including from inside a callback,
+// except Initialize and Shutdown.
 namespace phx::IO
 {
     struct File;
@@ -16,27 +22,40 @@ namespace phx::IO
     {
         Success,
         Failed,
-        Cancelled,
+        Cancelled,  // The queue shut down first. Stop loading, don't retry.
     };
 
+    // Runs exactly once per request, never inside the ReadRequest call. Don't assume
+    // which thread it is on, and don't block in it waiting for another read.
+    // Callbacks of different requests can overlap and finish in any order.
     using IoCallbackFn = FixedCallable<32, void(Status)>;
 
     struct IODesc
     {
-        phx::rhi::GpuCpuRange<void> staggingBuffer;
+        // Only needed for GPU destinations. Leave empty to run without an RHI device.
+        rhi::GpuCpuRange<byte> staging_buffer = {};
     };
 
+    // Needs Jobs and VFS.
     void Initialize(IODesc&& io_desc);
+
+    // Finishes the read in progress and cancels the rest. The last callbacks may still
+    // be running as jobs when this returns; follow with Jobs::Wait() if that matters.
     void Shutdown();
 
-    [[nodiscard]] FileHandle Open(const char* vitual_path);
-    void Close(FileHandle file);
-    u64 GetSize(FileHandle file);
+    // Mount everything before loading starts, the VFS mount table has no lock.
+    // Returns an invalid handle on failure.
+    [[nodiscard]] FileHandle Open(const char* virtual_path);
 
-    
+    // Takes its place in the queue: requests already made still complete, later ones fail.
+    void Close(FileHandle file);
+
+    // 0 for an invalid handle.
+    [[nodiscard]] u64 GetSize(FileHandle file);
+
     struct MemoryDest
     {
-        void* ptr;
+        void* ptr = nullptr;
     };
 
     struct GpuBufferDest
@@ -53,10 +72,10 @@ namespace phx::IO
 
     struct FileRequest
     {
-        FileHandle file;
-        u64 offset; // From Start of file
-        u64 size;
-        Destination dest;
+        FileHandle   file;
+        u64          offset = 0; // From the start of the file
+        u64          size   = 0;
+        Destination  dest;       // Must stay alive until the callback runs
         IoCallbackFn callback_fn;
     };
 
