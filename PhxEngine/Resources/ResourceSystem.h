@@ -2,17 +2,35 @@
 
 #include <PhxEngine/Core/StringHash.h>
 
-#include "IResourceLoader.h"
-
-#include <memory>
+#include <PhxEngine/Core/RefCountPtr.h>
 
 namespace phx::resources
 {
-    void RegisterLoader(StringHash resource_id, std::unique_ptr<IResourceLoader>&& loader);
-    
-    template<ResourceLoaderType T>
-    void RegisterLoader(StringHash resource_id)
+    struct Resource;
+
+    struct FindResult
     {
-        RegisterLoader(resource_id, std::make_unique<T>());
+        bool is_new;
+        Resource* resource;
+    };
+
+    FindResult FindOrCreate(StringHash type_id, const char* path, Resource* (*create_fn)());
+    void Forget(const char* path);
+
+    template<typename T>
+    RefCountPtr<T> Load(const char* virtual_path)
+    {
+        const FindResult find_resource = FindOrCreate(
+            T::StaticTypeId(),
+            virtual_path, 
+            []() ->Resource* { return new T; });
+
+        RefCountPtr<T> resource = RefCountPtr<T>::Create(static_cast<T*>(find_resource.resource));
+        if (find_resource.is_new)
+        {
+            T::StartLoad(*resource.Get(), virtual_path);
+        }
+
+        return resource;
     }
 }

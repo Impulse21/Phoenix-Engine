@@ -41,6 +41,8 @@ namespace phx::resources
         rhi::GpuRange packed_mesh_buffer;
 
         void Dispose() override;
+
+        static void StartLoad(MeshResource& resource, const char* virtual_path);
     };
 
     RefCountPtr<MeshResource> CreateMeshResource(MemoryBuffer&& file_bytes);

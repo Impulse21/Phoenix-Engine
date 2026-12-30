@@ -21,6 +21,7 @@ namespace phx
             inline constexpr Channel Jobs       { "Jobs" };
             inline constexpr Channel Memory     { "Memory" };
             inline constexpr Channel FileSystem { "FileSystem" };
+            inline constexpr Channel Resources  { "Resources" };
         }
 
         void Initialize();

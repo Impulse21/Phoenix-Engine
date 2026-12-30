@@ -1,6 +1,7 @@
 #pragma once
 
 #include <PhxEngine/Core/StringHash.h>
+#include "ResourceSystem.h"
 
 #include <atomic>
 
@@ -34,8 +35,7 @@ namespace phx::resources
         const phx::StringHash type_id;
         std::atomic_uint32_t ref_counter = 1;
         std::atomic_uint8_t state = State::Unloaded;
-
-
+        const char* virtual_path;
 
 		virtual void Dispose() {}
 
@@ -49,6 +49,7 @@ namespace phx::resources
 			uint32_t result = --ref_counter;
 			if (result == 0)
 			{
+                resources::Forget(virtual_path);
 				Dispose();
 				delete this;
 			}

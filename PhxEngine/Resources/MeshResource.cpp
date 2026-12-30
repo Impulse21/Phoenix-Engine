@@ -4,6 +4,7 @@
 #include <PhxEngine/Core/Log.h>
 #include <PhxEngine/RHI/RHI.h>
 #include <PhxEngine/VFS/VFS.h>
+#include <PhxEngine/IO/IOQueue.h>
 
 #include <cstring>
 
@@ -15,11 +16,61 @@ namespace
     constexpr Log::Channel k_log = { "MeshResource" };
 }
 
+namespace LoadHelpers
+{
+    static void OnHeaderLoaded(IO::Status status, const ResourceFileHeader& header);
+}
+
 void phx::resources::MeshResource::Dispose()
 {
     // TODO: Disable for now put back after.
     PHX_ASSERT(false && "PUT BACK");
     // rhi::GpuFree(packed_mesh_buffer);
+}
+
+void phx::resources::MeshResource::StartLoad(MeshResource& resource, const char* virtual_path)
+{
+    // Resolve File path
+
+    // Push to IO Queue.
+#if false
+    // -- Boiler plate code - maybe IO queue can handle this
+    VFS::Location location;
+    const bool resolved = phx::VFS::Resolve(virtual_path, location);
+    if (!resolved)
+    {
+        PHX_LOG_ERROR(Log::Channels::Resources, "Failed to resolve file '{0}'", virtual_path);
+        resource.state = Resource::State::Error;
+        return;
+    }
+
+    PHX_ASSERT(
+        location.kind != VFS::MountKind::Pak && 
+        "Pak files are not supported yet - will need to resolve figure out how to handle in a clean way");
+
+    // -- End of boilder plate code
+#endif
+    IO::FileHandle io_file_handle = IO::Open(virtual_path);
+    if (!io_file_handle.IsValid())
+    {
+        PHX_LOG_ERROR(Log::Channels::Resources, "Failed to open handle to file '{0}'", virtual_path);
+        resource.state = Resource::State::Error;
+        return;
+    }
+
+    // -- Enqueue reads --
+    // The issue here is we don't have a proper dest to store this data
+    // that will out live this request.
+    ResourceFileHeader file_header = {};
+    IO::ReadRequest({
+        .file = io_file_handle,
+        .offset = 0,
+        .size = sizeof(ResourceFileHeader),
+        .dest = IO::MemoryDest{ .ptr = &file_header},
+        .callback_fn = [file_header](IO::Status status) { 
+                LoadHelpers::OnHeaderLoaded(status, file_header);
+            }
+    });
 }
 
 RefCountPtr<MeshResource> phx::resources::CreateMeshResource(MemoryBuffer&& file_bytes)
@@ -93,4 +144,13 @@ RefCountPtr<MeshResource> phx::resources::LoadMeshResource(const char* virtual_p
     }
 
     return CreateMeshResource(std::move(bytes));
+}
+
+
+namespace LoadHelpers
+{
+    static void OnHeaderLoaded(IO::Status status, const ResourceFileHeader& header)
+    {
+
+    }
 }
