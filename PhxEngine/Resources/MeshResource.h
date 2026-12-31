@@ -42,7 +42,7 @@ namespace phx::resources
 
         void Dispose() override;
 
-        static void StartLoad(MeshResource& resource, const char* virtual_path);
+        static void StartLoad(RefCountPtr<MeshResource> resource, const char* virtual_path);
     };
 
     RefCountPtr<MeshResource> CreateMeshResource(MemoryBuffer&& file_bytes);

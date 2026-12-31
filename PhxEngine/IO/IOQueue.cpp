@@ -164,6 +164,15 @@ IO::FileHandle phx::IO::Open(const char* virtual_path)
     }
 
     {
+
+        // TOOD: DO I need special handling here for pak files
+        // My idea was these are loaded at start, so loading them again seems odd, I would expect VFS to sort
+        // of know how to get these. I guess IO nmeeds to do the same thing?
+        PHX_ASSERT(
+            location.kind != VFS::MountKind::Pak && 
+            "Pak files are not supported yet - will need to resolve figure out how to handle in a clean way");
+
+
         std::scoped_lock lock(g_mutex);
         if (g_is_running && g_open_file_count < static_cast<u32>(CVar_io_max_open_files.Get()))
         {

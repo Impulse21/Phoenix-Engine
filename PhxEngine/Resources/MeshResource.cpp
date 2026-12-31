@@ -14,11 +14,33 @@ using namespace phx::resources;
 namespace
 {
     constexpr Log::Channel k_log = { "MeshResource" };
+
+    constexpr usize k_max_chunk_entries = 8;
+    struct MeshLoadCtx
+    {
+        RefCountPtr<MeshResource> resource                          = nullptr;
+        IO::FileHandle handle                                       = {};
+        ResourceFileHeader header                                   = {};
+        StaticArray<ChunkEntry, k_max_chunk_entries> chunk_entries  = {};
+    };
 }
 
+// TODO: Move into it's on header/C++ file so it's easier to read
 namespace LoadHelpers
 {
-    static void OnHeaderLoaded(IO::Status status, const ResourceFileHeader& header);
+    static void AdvanceLoad(MeshLoadCtx* mesh_load_ctx, IO::Status status = IO::Status::Success);
+    static void FinishLoad(MeshLoadCtx* ctx, Resource::State state)
+    {
+        IO::Close(ctx->handle);
+        ctx->resource->state = state;
+        delete ctx;
+    }
+
+    static void FailLoad(MeshLoadCtx* ctx, const char* reason)
+    {
+        PHX_LOG_ERROR(k_log, "Failed to load mesh: {}", reason);
+        FinishLoad(ctx, Resource::State::Error);
+    }
 }
 
 void phx::resources::MeshResource::Dispose()
@@ -28,49 +50,21 @@ void phx::resources::MeshResource::Dispose()
     // rhi::GpuFree(packed_mesh_buffer);
 }
 
-void phx::resources::MeshResource::StartLoad(MeshResource& resource, const char* virtual_path)
+void phx::resources::MeshResource::StartLoad(RefCountPtr<MeshResource> resource, const char* virtual_path)
 {
-    // Resolve File path
-
-    // Push to IO Queue.
-#if false
-    // -- Boiler plate code - maybe IO queue can handle this
-    VFS::Location location;
-    const bool resolved = phx::VFS::Resolve(virtual_path, location);
-    if (!resolved)
-    {
-        PHX_LOG_ERROR(Log::Channels::Resources, "Failed to resolve file '{0}'", virtual_path);
-        resource.state = Resource::State::Error;
-        return;
-    }
-
-    PHX_ASSERT(
-        location.kind != VFS::MountKind::Pak && 
-        "Pak files are not supported yet - will need to resolve figure out how to handle in a clean way");
-
-    // -- End of boilder plate code
-#endif
     IO::FileHandle io_file_handle = IO::Open(virtual_path);
     if (!io_file_handle.IsValid())
     {
         PHX_LOG_ERROR(Log::Channels::Resources, "Failed to open handle to file '{0}'", virtual_path);
-        resource.state = Resource::State::Error;
+        resource->state = Resource::State::Error;
         return;
     }
 
-    // -- Enqueue reads --
-    // The issue here is we don't have a proper dest to store this data
-    // that will out live this request.
-    ResourceFileHeader file_header = {};
-    IO::ReadRequest({
-        .file = io_file_handle,
-        .offset = 0,
-        .size = sizeof(ResourceFileHeader),
-        .dest = IO::MemoryDest{ .ptr = &file_header},
-        .callback_fn = [file_header](IO::Status status) { 
-                LoadHelpers::OnHeaderLoaded(status, file_header);
-            }
-    });
+    MeshLoadCtx* ctx = new MeshLoadCtx();
+    ctx->resource = resource;
+    ctx->resource->state = State::Loading;
+
+    LoadHelpers::AdvanceLoad(ctx);
 }
 
 RefCountPtr<MeshResource> phx::resources::CreateMeshResource(MemoryBuffer&& file_bytes)
@@ -147,10 +141,73 @@ RefCountPtr<MeshResource> phx::resources::LoadMeshResource(const char* virtual_p
 }
 
 
+// -- Resource Load Helpers impl ---
 namespace LoadHelpers
 {
-    static void OnHeaderLoaded(IO::Status status, const ResourceFileHeader& header)
-    {
+    enum InternalState
+	{
+		State_Init						= Resource::State::Loading,
+		State_Read_Header				= Resource::State::Loading + 1,
+		State_Wait_Header				= Resource::State::Loading + 2,
+		State_Parse_Metadata			= Resource::State::Loading + 3,
+		State_Wait_Metadata				= Resource::State::Loading + 4,
+		State_Load_Core_Data			= Resource::State::Loading + 5,
+		State_Wait_Core_Data			= Resource::State::Loading + 6
+	};
 
+    static void AdvanceLoad( MeshLoadCtx* ctx, IO::Status status)
+    {
+        PHX_ASSERT(ctx);
+        MeshResource* mesh_resource = ctx->resource.Get();
+
+        if (status == IO::Status::Failed)
+        {
+            mesh_resource->state = Resource::State::Error;
+        }
+
+        switch (mesh_resource->state)
+        {
+        case InternalState::State_Init:
+        {
+            mesh_resource->state = State_Read_Header;
+            IO::ReadRequest({
+                .file = ctx->handle,
+                .offset = 0,
+                .size = sizeof(ResourceFileHeader),
+                .dest = IO::MemoryDest{ .ptr = &ctx->header},
+                .callback_fn = [ctx](IO::Status status) { 
+                        LoadHelpers::AdvanceLoad(ctx, status);
+                    }
+            });
+            break;
+        }
+        case State_Read_Header:
+        {
+            // TODO: ADd to common fucniotn
+            const ResourceFileHeader& header = ctx->header;
+            if (header.magic != kMeshFileMagic)
+            {
+                FailLoad(ctx, "Mesh file has the wrong magic number");
+                break;
+            }
+            break;
+        }
+        case Resource::State::Error:
+        {
+            break;
+        }
+
+        case Resource::State::Unloaded:
+        {
+            break;
+        }
+        case Resource::State::Loaded:
+        {
+            FinishLoad(ctx, Resource::State::Loaded);
+            // TODO: Clean up any data depending on state?
+            IO::Close(ctx->handle);
+            delete ctx;
+        };
+        }
     }
 }
